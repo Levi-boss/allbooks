@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.ClickableText
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -47,6 +48,9 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -91,11 +95,18 @@ data class ReaderBook(
     }
 }
 
+/** Посилання на виноску всередині абзацу: зміщення маркера в тексті,
+ *  id примітки, текст маркера (напр., "[1]"). */
+data class NoteRef(val offset: Int, val id: String, val label: String)
+
 /** Блок тексту книги: заголовок або абзац. */
 sealed interface Block {
     data class Heading(val text: String, val level: Int) : Block
-    data class Para(val text: String) : Block
+    data class Para(val text: String, val notes: List<NoteRef> = emptyList()) : Block
 }
+
+/** Розібрана книга: блоки тексту + виноски (id → текст примітки). */
+data class ParsedBook(val blocks: List<Block>, val notes: Map<String, String> = emptyMap())
 
 /** Читання потоку з лімітом (захист від zip-бомб): null, якщо більше ліміту. */
 internal fun InputStream.readBounded(limit: Int): ByteArray? {
@@ -174,21 +185,21 @@ object Reader {
         }
     }
 
-    /** Розпарсити книгу у список блоків; null — не вдалося відкрити/розпізнати. */
-    suspend fun load(context: Context, book: ReaderBook): List<Block>? =
+    /** Розпарсити книгу у блоки тексту і виноски; null — не вдалося відкрити/розпізнати. */
+    suspend fun load(context: Context, book: ReaderBook): ParsedBook? =
         withContext(Dispatchers.IO) {
             try {
                 val stream = openStream(context, book) ?: return@withContext null
                 stream.use {
                     val lower = book.fileName.lowercase()
-                    val blocks = when {
+                    val parsed = when {
                         lower.endsWith(".fb2.zip") -> parseFb2Zip(it)
                         lower.endsWith(".fb2") -> parseFb2(it)
                         lower.endsWith(".epub") -> parseEpub(it)
                         lower.endsWith(".txt") -> parseTxt(it)
                         else -> null
                     }
-                    if (blocks.isNullOrEmpty()) null else blocks
+                    if (parsed == null || parsed.blocks.isEmpty()) null else parsed
                 }
             } catch (e: OutOfMemoryError) {
                 // Велика книга: показати «не вдалося прочитати» замість краху.
@@ -247,6 +258,9 @@ object Reader {
         private var buf: StringBuilder? = null
         private var kind = 0 // 0 — нічого, 1 — заголовок, 2 — абзац
         private var level = 1
+        // Посилання на виноски поточного абзацу + початок маркера (<a>).
+        private val refs = mutableListOf<NoteRef>()
+        private var pendingNote: Pair<String, Int>? = null
 
         fun startHeading(level: Int) {
             flush()
@@ -269,57 +283,145 @@ object Reader {
             if (kind == 2) buf?.append('\n')
         }
 
+        /** Початок посилання на виноску: запам'ятати id і позицію маркера. */
+        fun startNote(id: String) {
+            if (kind != 2) return
+            pendingNote = id to (buf?.length ?: 0)
+        }
+
+        /** Кінець посилання: маркер — текст між <a> і </a>. */
+        fun endNote() {
+            val (id, start) = pendingNote ?: return
+            pendingNote = null
+            val b = buf ?: return
+            if (kind != 2 || b.length <= start) return
+            val label = b.substring(start, b.length)
+            if (label.isNotBlank()) refs.add(NoteRef(start, id, label))
+        }
+
         fun flush() {
             val b = buf
             val k = kind
             buf = null
             kind = 0
+            pendingNote = null
+            val collected = refs.toList()
+            refs.clear()
             if (b == null) return
-            val text = b.toString().trim()
+            val raw = b.toString()
+            val text = raw.trim()
             if (text.isEmpty()) return
+            // Зміщення маркерів — відносно обрізаного тексту.
+            val leading = raw.length - raw.trimStart().length
             if (k == 1) blocks.add(Block.Heading(text, level))
-            else blocks.add(Block.Para(text))
+            else blocks.add(
+                Block.Para(
+                    text,
+                    collected.map { it.copy(offset = (it.offset - leading).coerceAtLeast(0)) }
+                )
+            )
         }
     }
 
-    // --- FB2: тільки перше <body> (основний текст, не примітки);
-    // заголовки — з <title>, абзаци — з <p> і <v> (вірші). ---
+    // --- FB2: основний текст — з першого <body> без name="notes";
+    // виноски — з <body name="notes"> (секції з id), посилання на них —
+    // з <a l:href="#..."> у тексті. Заголовки — з <title>,
+    // абзаци — з <p> і <v> (вірші). ---
 
-    private fun parseFb2(stream: InputStream): List<Block> {
-        val bytes = stream.readBounded(48 * 1024 * 1024) ?: return emptyList()
+    private fun parseFb2(stream: InputStream): ParsedBook {
+        val bytes = stream.readBounded(48 * 1024 * 1024) ?: return ParsedBook(emptyList())
         val parser = newParser(cleanXml(bytes))
         val out = BlockCollector()
+        val notes = mutableMapOf<String, String>()
         var event = parser.eventType
-        var bodySeen = 0
         var inMainBody = false
+        var inNotesBody = false
+        var mainDone = false
         var sectionDepth = 0
+        // Поточна примітка: id + її абзаци (заголовок секції — першим рядком).
+        var noteId: String? = null
+        var noteParas: MutableList<String>? = null
+        var noteBuf: StringBuilder? = null
+        var noteSectionDepth = 0
+
+        fun finishNote() {
+            val id = noteId
+            val paras = noteParas
+            noteId = null
+            noteParas = null
+            noteBuf = null
+            if (id.isNullOrBlank() || paras.isNullOrEmpty()) return
+            notes[id] = paras.joinToString("\n\n")
+        }
+
         while (event != XmlPullParser.END_DOCUMENT) {
             when (event) {
                 XmlPullParser.START_TAG -> {
                     val name = parser.name.lowercase()
                     if (name == "body") {
-                        bodySeen++
-                        inMainBody = bodySeen == 1
+                        val bodyName = parser.getAttributeValue(null, "name") ?: ""
+                        inNotesBody = bodyName == "notes"
+                        inMainBody = !inNotesBody && !mainDone
                         sectionDepth = 0
+                        noteSectionDepth = 0
                     } else if (inMainBody) {
                         when (name) {
                             "section" -> sectionDepth++
                             "title" -> out.startHeading(sectionDepth.coerceIn(1, 3))
                             "subtitle" -> out.startHeading(2)
                             "p", "v" -> out.startPara()
+                            "a" -> {
+                                val href = parser.getAttributeValue(null, "l:href")
+                                    ?: parser.getAttributeValue(null, "xlink:href")
+                                if (href != null && href.startsWith("#") && href.length > 1) {
+                                    out.startNote(href.substring(1))
+                                }
+                            }
+                        }
+                    } else if (inNotesBody) {
+                        when (name) {
+                            "section" -> {
+                                noteSectionDepth++
+                                if (noteSectionDepth == 1) {
+                                    noteId = parser.getAttributeValue(null, "id")
+                                    noteParas = mutableListOf()
+                                }
+                            }
+                            "title", "p" -> if (noteId != null) noteBuf = StringBuilder()
                         }
                     }
                 }
-                XmlPullParser.TEXT -> if (inMainBody) out.text(parser.text)
+                XmlPullParser.TEXT -> {
+                    if (inMainBody) out.text(parser.text)
+                    else if (inNotesBody && noteBuf != null) noteBuf!!.append(parser.text)
+                }
                 XmlPullParser.END_TAG -> {
                     val name = parser.name.lowercase()
                     if (name == "body") {
-                        out.flush()
+                        if (inMainBody) {
+                            out.flush()
+                            mainDone = true
+                        }
+                        if (inNotesBody) finishNote()
                         inMainBody = false
+                        inNotesBody = false
                     } else if (inMainBody) {
                         when (name) {
                             "section" -> sectionDepth = (sectionDepth - 1).coerceAtLeast(0)
                             "title", "subtitle", "p", "v" -> out.flush()
+                            "a" -> out.endNote()
+                        }
+                    } else if (inNotesBody) {
+                        when (name) {
+                            "section" -> {
+                                if (noteSectionDepth == 1) finishNote()
+                                noteSectionDepth = (noteSectionDepth - 1).coerceAtLeast(0)
+                            }
+                            "title", "p" -> {
+                                val t = noteBuf?.toString()?.trim().orEmpty()
+                                noteBuf = null
+                                if (t.isNotEmpty()) noteParas?.add(t)
+                            }
                         }
                     }
                 }
@@ -327,10 +429,10 @@ object Reader {
             event = parser.next()
         }
         out.flush()
-        return out.blocks
+        return ParsedBook(out.blocks, notes)
     }
 
-    private fun parseFb2Zip(stream: InputStream): List<Block> {
+    private fun parseFb2Zip(stream: InputStream): ParsedBook {
         ZipInputStream(stream).use { zip ->
             var e = zip.nextEntry
             while (e != null) {
@@ -341,7 +443,7 @@ object Reader {
                 e = zip.nextEntry
             }
         }
-        return emptyList()
+        return ParsedBook(emptyList())
     }
 
     // --- EPUB: container.xml → OPF (manifest + spine) → глави XHTML. ---
@@ -356,22 +458,22 @@ object Reader {
             lower.endsWith(".html") || lower.endsWith(".htm")
     }
 
-    private fun parseEpub(stream: InputStream): List<Block> {
+    private fun parseEpub(stream: InputStream): ParsedBook {
         val entries = mutableMapOf<String, ByteArray>()
         ZipInputStream(stream).use { zip ->
             var e = zip.nextEntry
             while (e != null) {
                 if (!e.isDirectory && isEpubTextEntry(e.name)) {
-                    entries[e.name] = zip.readBounded(16 * 1024 * 1024) ?: return emptyList()
+                    entries[e.name] = zip.readBounded(16 * 1024 * 1024) ?: return ParsedBook(emptyList())
                 }
                 zip.closeEntry()
                 e = zip.nextEntry
             }
         }
-        val container = entries["META-INF/container.xml"] ?: return emptyList()
-        val rootPath = rootfilePath(container) ?: return emptyList()
+        val container = entries["META-INF/container.xml"] ?: return ParsedBook(emptyList())
+        val rootPath = rootfilePath(container) ?: return ParsedBook(emptyList())
         val opfDir = rootPath.substringBeforeLast('/', "")
-        val opf = entries[rootPath] ?: return emptyList()
+        val opf = entries[rootPath] ?: return ParsedBook(emptyList())
         val (manifest, spine) = parseOpf(opf)
         val blocks = mutableListOf<Block>()
         for (id in spine) {
@@ -387,7 +489,7 @@ object Reader {
                 ?: continue
             blocks.addAll(parseXhtml(bytes))
         }
-        return blocks
+        return ParsedBook(blocks)
     }
 
     private fun rootfilePath(containerBytes: ByteArray): String? {
@@ -491,10 +593,10 @@ object Reader {
 
     // --- TXT: абзаци розділені порожніми рядками; перенесені рядки зливаються. ---
 
-    private fun parseTxt(stream: InputStream): List<Block> {
+    private fun parseTxt(stream: InputStream): ParsedBook {
         // Спершу суворий UTF-8; якщо не декодується — windows-1251
         // (часта для кирилиці), інакше текст нечитабельний.
-        val bytes = stream.readBounded(48 * 1024 * 1024) ?: return emptyList()
+        val bytes = stream.readBounded(48 * 1024 * 1024) ?: return ParsedBook(emptyList())
         val text = try {
             val decoder = Charsets.UTF_8.newDecoder()
                 .onMalformedInput(CodingErrorAction.REPORT)
@@ -519,7 +621,7 @@ object Reader {
             }
         }
         flush()
-        return blocks
+        return ParsedBook(blocks)
     }
 }
 
@@ -695,6 +797,9 @@ object ReaderStore {
 fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> Unit) {
     val context = LocalContext.current
     var blocks by remember { mutableStateOf<List<Block>?>(null) }
+    var notes by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    // Відкрита виноска: маркер (напр., "[1]") → текст примітки.
+    var footnote by remember { mutableStateOf<Pair<String, String>?>(null) }
     var failed by remember { mutableStateOf(false) }
     var fontSize by remember { mutableStateOf(ReaderStore.fontSize(context)) }
     var night by remember { mutableStateOf(ReaderStore.night(context)) }
@@ -738,13 +843,14 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
 
     LaunchedEffect(book) {
         val parsed = Reader.load(context, book)
-        if (parsed.isNullOrEmpty()) {
+        if (parsed == null || parsed.blocks.isEmpty()) {
             failed = true
         } else {
-            blocks = parsed
+            blocks = parsed.blocks
+            notes = parsed.notes
             markList = ReaderStore.bookmarks(context, book)
             ReaderStore.saveLastRead(context, book)
-            if (savedPos.first >= parsed.size) {
+            if (savedPos.first >= parsed.blocks.size) {
                 listState.scrollToItem(0, 0)
             }
         }
@@ -837,13 +943,65 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                                 color = if (night) Color(0xFFD0D0D0) else Color.Unspecified,
                                 modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
                             )
-                            is Block.Para -> Text(
-                                block.text,
-                                fontSize = fontSize.sp,
-                                lineHeight = (fontSize + 8f).sp,
-                                color = if (night) Color(0xFFB0B0B0) else Color.Unspecified,
-                                modifier = Modifier.padding(bottom = 12.dp)
-                            )
+                            is Block.Para -> {
+                                // Абзац з виносками: маркери — кольором і натискаються,
+                                // відкривають примітку в листі знизу; без виносок — звичайний текст.
+                                val visibleNotes = block.notes.filter { notes.containsKey(it.id) }
+                                if (visibleNotes.isEmpty()) {
+                                    Text(
+                                        block.text,
+                                        fontSize = fontSize.sp,
+                                        lineHeight = (fontSize + 8f).sp,
+                                        color = if (night) Color(0xFFB0B0B0) else Color.Unspecified,
+                                        modifier = Modifier.padding(bottom = 12.dp)
+                                    )
+                                } else {
+                                    val annotated = remember(block, notes) {
+                                        buildAnnotatedString {
+                                            append(block.text)
+                                            val accent = SpanStyle(
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            for (ref in visibleNotes) {
+                                                val end = (ref.offset + ref.label.length)
+                                                    .coerceAtMost(block.text.length)
+                                                if (ref.offset in 0 until end) {
+                                                    addStyle(accent, ref.offset, end)
+                                                    addStringAnnotation(
+                                                        "footnote", ref.id, ref.offset, end
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    ClickableText(
+                                        text = annotated,
+                                        style = TextStyle(
+                                            fontSize = fontSize.sp,
+                                            lineHeight = (fontSize + 8f).sp,
+                                            color = if (night) Color(0xFFB0B0B0)
+                                                else Color.Unspecified
+                                        ),
+                                        modifier = Modifier.padding(bottom = 12.dp),
+                                        onClick = { offset ->
+                                            // Діапазон в 1 символ: запит [offset, offset)
+                                            // не знайшов би маркер при натисканні на його перший знак.
+                                            val end = (offset + 1).coerceAtMost(annotated.length)
+                                            annotated.getStringAnnotations(
+                                                "footnote", offset, end
+                                            ).firstOrNull()?.let { ann ->
+                                                notes[ann.item]?.let { text ->
+                                                    // Заголовок листа — маркер, по якому натиснули.
+                                                    val label = visibleNotes.firstOrNull {
+                                                        it.id == ann.item
+                                                    }?.label ?: ann.item
+                                                    footnote = label to text
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -913,6 +1071,33 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                                 .padding(vertical = 8.dp)
                         )
                     }
+                }
+            }
+        }
+    }
+
+    // Лист виноски: текст примітки; закривається свайпом — читач лишається
+    // точно там, де натиснув на маркер.
+    footnote?.let { (label, text) ->
+        ModalBottomSheet(onDismissRequest = { footnote = null }) {
+            LazyColumn(
+                Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
+            ) {
+                item {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                }
+                item {
+                    Text(
+                        text,
+                        fontSize = fontSize.sp,
+                        lineHeight = (fontSize + 8f).sp,
+                        color = if (night) Color(0xFFB0B0B0) else Color.Unspecified
+                    )
                 }
             }
         }
