@@ -326,7 +326,7 @@ object Downloads {
                 } else if (entity.kind == "okhttp") {
                     startOkHttp(context, entity.url, entity.title, entity.fileName, entity.folder, user, pass, settings, s)
                 } else {
-                    enqueue(context, entity.url, entity.title, entity.fileName, entity.folder, user, pass, settings, s)
+                    enqueue(context, entity.url, entity.title, entity.fileName, entity.folder, user, pass, s, settings)
                 }
             }
         }
