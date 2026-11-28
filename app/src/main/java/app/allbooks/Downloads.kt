@@ -25,9 +25,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import okhttp3.Credentials
@@ -82,7 +85,7 @@ object Downloads {
 
     private val safScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
-    // id завантажень OkHttp/SAF, чиї корутини зараз живі. failStale їх
+    // id завантажень OkHttp/SAF, чиї корутини зараз живі. Міграція їх
     // пропускає: поворот екрана (новий onCreate) не повинен валити
     // завантаження, що ще йдуть. Набір лише в пам'яті — після загибелі
     // процесу він порожній, і завислі записи чесно стають FAILED.
@@ -97,21 +100,65 @@ object Downloads {
         return raw.lines().mapNotNull { it.trim().toLongOrNull() }
     }
 
-    private fun saveTrackedIds(c: Context, ids: List<Long>) {
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY, ids.joinToString("\n")).apply()
+    // --- Room: єдине сховище завантажень.
+    // Синхронний знімок рядків Room для місць без потоку («Мої книги»,
+    // listDmItems, remove/uriFor/open): оновлюється колектором потоку
+    // з моменту запуску застосунку (див. migrateToRoomIfNeeded).
+    @Volatile
+    private var cachedRows: List<DownloadEntity> = emptyList()
+
+    // DM-id, відстежувані в цьому запуску (в пам'яті; при старті
+    // заповнюються міграцією). Потрібні, щоб listDmItems бачив
+    // DM-задачі одразу, не чекаючи Room.
+    private val trackedDmIds = Collections.synchronizedSet(mutableSetOf<Long>())
+
+    private fun entityToItem(e: DownloadEntity): DownloadItem =
+        DownloadItem(
+            e.id, e.title, e.fileName, e.status, e.downloaded, e.total,
+            e.hasMeta, e.safDocUri, e.error
+        )
+
+    /** Запис/оновлення рядка в Room. Метадані (url/папка/логін/пароль/тип)
+     *  беруться з аргументів або зі старого рядка. Пароль шифрується
+     *  SecretBox перед записом. Помилка запису не валить завантаження. */
+    private fun upsertRow(
+        c: Context, item: DownloadItem,
+        url: String? = null, folder: String? = null,
+        user: String? = null, pass: String? = null, kind: String? = null
+    ) {
+        safScope.launch {
+            try {
+                val dao = AppDatabase.get(c).downloadDao()
+                val old = dao.getById(item.id)
+                dao.insertAll(listOf(DownloadEntity(
+                    id = item.id, title = item.title, fileName = item.fileName,
+                    status = item.status, downloaded = item.downloaded, total = item.total,
+                    safDocUri = item.safDocUri, error = item.error,
+                    url = url ?: old?.url ?: "",
+                    folder = folder ?: old?.folder ?: "",
+                    user = user ?: old?.user ?: "",
+                    passEncrypted = pass?.let { SecretBox.encrypt(it) } ?: old?.passEncrypted ?: "",
+                    kind = kind ?: old?.kind ?: "saf"
+                )))
+            } catch (e: Exception) {
+                AppLog.d("Room upsert failed: ${e.message}")
+            }
+        }
     }
 
-    // Пароль каталогу (поле 5) зберігається зашифрованим (SecretBox);
-    // старі незашифровані значення читаються як є.
-    private fun saveMeta(c: Context, id: Long, parts: List<String>) {
-        val safe = parts.toMutableList()
-        if (safe.size > 5) safe[5] = SecretBox.encrypt(safe[5])
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(META_PREFIX + id, safe.joinToString("\u0001")).apply()
-        mirrorMeta(c, id, safe)
+    private fun deleteRow(c: Context, id: Long) {
+        safScope.launch {
+            try {
+                AppDatabase.get(c).downloadDao().deleteById(id)
+            } catch (e: Exception) {
+                AppLog.d("Room delete failed: ${e.message}")
+            }
+        }
     }
 
+    // --- Старі prefs: ТІЛЬКИ читання для міграції при запуску.
+    // Записи в prefs більше ніде не робляться; після міграції
+    // старі дані лишаються на диску, але ніде не читаються.
     private fun hasMeta(c: Context, id: Long): Boolean =
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).contains(META_PREFIX + id)
 
@@ -121,29 +168,8 @@ object Downloads {
         return raw.split('\u0001')
     }
 
-    private fun readMeta(c: Context, id: Long): List<String>? {
-        val parts = readMetaRaw(c, id)?.toMutableList() ?: return null
-        if (parts.size > 5) parts[5] = SecretBox.decrypt(parts[5])
-        return parts
-    }
-
-    private fun clearMeta(c: Context, id: Long) {
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .remove(META_PREFIX + id).apply()
-    }
-
     private fun safPrefs(c: Context) =
         c.getSharedPreferences(SAF_PREFS, Context.MODE_PRIVATE)
-
-    private fun saveSafItem(c: Context, item: DownloadItem) {
-        val raw = listOf(
-            item.title, item.fileName, item.status.toString(),
-            item.downloaded.toString(), item.total.toString(), item.safDocUri,
-            item.error
-        ).joinToString("\u0001")
-        safPrefs(c).edit().putString(SAF_ITEM_PREFIX + item.id, raw).apply()
-        mirrorSafItem(c, item)
-    }
 
     private fun readSafItem(c: Context, id: Long): DownloadItem? {
         val raw = safPrefs(c).getString(SAF_ITEM_PREFIX + id, null) ?: return null
@@ -160,75 +186,6 @@ object Downloads {
             safDocUri = p.getOrNull(5) ?: "",
             error = p.getOrNull(6) ?: ""
         )
-    }
-
-    private fun clearSafItem(c: Context, id: Long) {
-        safPrefs(c).edit().remove(SAF_ITEM_PREFIX + id).apply()
-    }
-
-    // --- Дзеркало в Room: кожен запис у prefs дублюється в Room,
-    // щоб екран «Завантаження» читав живий потік. Виклики — у фоні,
-    // помилка дзеркала не валить завантаження (наступний запуск
-    // доливає пропущене міграцією). Пароль тут уже зашифрований.
-    private fun mirrorMeta(c: Context, id: Long, safe: List<String>) {
-        safScope.launch {
-            try {
-                val dao = AppDatabase.get(c).downloadDao()
-                val old = dao.getById(id)
-                dao.insertAll(listOf(DownloadEntity(
-                    id = id,
-                    title = old?.title ?: (safe.getOrNull(1) ?: ""),
-                    fileName = old?.fileName ?: (safe.getOrNull(2) ?: ""),
-                    status = old?.status ?: DownloadManager.STATUS_PENDING,
-                    downloaded = old?.downloaded ?: 0L,
-                    total = old?.total ?: -1L,
-                    safDocUri = old?.safDocUri ?: "",
-                    error = old?.error ?: "",
-                    url = safe.getOrNull(0) ?: "",
-                    folder = safe.getOrNull(3) ?: "",
-                    user = safe.getOrNull(4) ?: "",
-                    passEncrypted = safe.getOrNull(5) ?: "",
-                    kind = safe.getOrNull(6) ?: "dm"
-                )))
-            } catch (e: Exception) {
-                AppLog.d("Room mirror meta failed: ${e.message}")
-            }
-        }
-    }
-
-    private fun mirrorSafItem(c: Context, item: DownloadItem) {
-        safScope.launch {
-            try {
-                val meta = readMetaRaw(c, item.id)
-                AppDatabase.get(c).downloadDao().insertAll(listOf(DownloadEntity(
-                    id = item.id,
-                    title = item.title,
-                    fileName = item.fileName,
-                    status = item.status,
-                    downloaded = item.downloaded,
-                    total = item.total,
-                    safDocUri = item.safDocUri,
-                    error = item.error,
-                    url = meta?.getOrNull(0) ?: "",
-                    folder = meta?.getOrNull(3) ?: "",
-                    user = meta?.getOrNull(4) ?: "",
-                    passEncrypted = meta?.getOrNull(5) ?: "",
-                    kind = meta?.getOrNull(6) ?: "saf"
-                )))
-            } catch (e: Exception) {
-                AppLog.d("Room mirror item failed: ${e.message}")
-            }
-        }
-    }
-
-    private fun mirrorDelete(c: Context, id: Long) {
-        safScope.launch {
-            try {
-                AppDatabase.get(c).downloadDao().deleteById(id)
-            } catch (e: Exception) {
-                AppLog.d("Room mirror delete failed: ${e.message}")
-            }
-        }
     }
 
     private fun listSafItems(c: Context): List<DownloadItem> {
@@ -344,80 +301,100 @@ object Downloads {
 
     /** Повторна спроба невдалого завантаження за збереженими метаданими. */
     fun retry(context: Context, id: Long, s: AppStrings) {
-        val meta = readMeta(context, id)
-        if (meta == null || meta.size < 4) {
-            Toast.makeText(context, s.openFailed, Toast.LENGTH_SHORT).show()
-            return
-        }
-        val url = meta[0]
-        val title = meta[1]
-        val name = meta[2]
-        val folder = meta[3]
-        val user = meta.getOrNull(4)?.ifEmpty { null }
-        val pass = meta.getOrNull(5)?.ifEmpty { null }
-        val kind = meta.getOrNull(6) ?: "dm"
-        val settings = SettingsStore.load(context)
-        remove(context, id)
-        if (kind == "saf") {
-            startSaf(context, url, title, name, folder, user, pass, settings, s)
-        } else if (kind == "okhttp") {
-            startOkHttp(context, url, title, name, folder, user, pass, settings, s)
-        } else {
-            enqueue(context, url, title, name, folder, user, pass, s, settings)
-        }
-    }
-
-    /** Завислі записи ручних завантажень (SAF і OkHttp): процес загинув,
-     *  поки завантаження висіло зі статусом RUNNING/PENDING. Переводимо
-     *  їх у FAILED, щоб користувач міг повторити їх зі списку (метадані
-     *  збережені, canRetry = true). Викликається при запуску застосунку. */
-    fun failStale(context: Context) {
-        val appContext = context.applicationContext
-        listSafItems(appContext)
-            .filter {
-                it.status == DownloadManager.STATUS_RUNNING ||
-                    it.status == DownloadManager.STATUS_PENDING
+        safScope.launch {
+            val entity = try {
+                AppDatabase.get(context).downloadDao().getById(id)
+            } catch (e: Exception) {
+                null
             }
-            .filter { it.id !in activeIds }
-            .forEach { item ->
-                // Недокачаний файл не лишаємо: інакше після загибелі
-                // процесу він висить у папці як сміття і видно іншим
-                // застосункам. Файл з FileProvider (Android 9 і старіші)
-                // тут не чіпаємо — для нього логіка в remove().
-                if (item.safDocUri.isNotBlank()) {
-                    try {
-                        val uri = Uri.parse(item.safDocUri)
-                        if (uri.authority == "media") {
-                            appContext.contentResolver.delete(uri, null, null)
-                        } else if (uri.authority != "app.allbooks.fileprovider") {
-                            DocumentsContract.deleteDocument(appContext.contentResolver, uri)
-                        }
-                    } catch (ignored: Exception) {
-                    }
+            if (entity == null || entity.url.isBlank()) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(context, s.openFailed, Toast.LENGTH_SHORT).show()
                 }
-                saveSafItem(appContext, item.copy(status = DownloadManager.STATUS_FAILED))
-                cancelSafNotification(appContext, item.id)
+                return@launch
             }
+            val user = entity.user.ifEmpty { null }
+            val pass = entity.passEncrypted.ifEmpty { null }
+                ?.let { SecretBox.decrypt(it) }?.ifEmpty { null }
+            val settings = SettingsStore.load(context)
+            remove(context, id)
+            // Старт — на головному потоці: там Toast «Завантажується».
+            // Новий id інший, тож видалення старого рядка не заважає.
+            withContext(Dispatchers.Main) {
+                if (entity.kind == "saf") {
+                    startSaf(context, entity.url, entity.title, entity.fileName, entity.folder, user, pass, settings, s)
+                } else if (entity.kind == "okhttp") {
+                    startOkHttp(context, entity.url, entity.title, entity.fileName, entity.folder, user, pass, settings, s)
+                } else {
+                    enqueue(context, entity.url, entity.title, entity.fileName, entity.folder, user, pass, s, settings)
+                }
+            }
+        }
     }
 
-    /** Одноразова міграція старих prefs у Room (перший PR Room:
-     *  тільки інфраструктура). Екран «Завантаження» поки читає старе
-     *  сховище — Room ніде не читається. Пароль копіюється зашифрованим
-     *  (SecretBox), без розшифровки. Викликається при запуску застосунку,
-     *  одразу після failStale, щоб завислі записи вже мали статус FAILED.
-     *  Запис — ідемпотентний (REPLACE за id), тому міграція щоразу
-     *  дописує в Room те, що могло не потрапити туди дзеркальними
-     *  записами (напр., застосунок загинув між записами).
-     *  Помилка міграції не повинна валити застосунок. */
+    /** Одноразова міграція старих prefs у Room. Викликається при запуску
+     *  застосунку. Заодно: завислі ручні завантаження (процес загинув,
+     *  поки вони висіли RUNNING/PENDING) — у FAILED, щоб їх можна було
+     *  повторити зі списку (метадані збережені, canRetry = true).
+     *  Пароль копіюється зашифрованим (SecretBox), без розшифровки.
+     *  Запис — ідемпотентний (REPLACE за id). Помилка міграції не
+     *  повинна валити застосунок. */
     fun migrateToRoomIfNeeded(context: Context) {
         val appContext = context.applicationContext
         safScope.launch {
+            // Живий кеш рядків Room для місць без потоку.
+            launch {
+                AppDatabase.get(appContext).downloadDao().observeAll()
+                    .catch { e -> AppLog.d("Room cache failed: ${e.message}") }
+                    .collect { cachedRows = it }
+            }
             try {
                 val db = AppDatabase.get(appContext)
+                val dao = db.downloadDao()
                 val rows = mutableListOf<DownloadEntity>()
+                // Ручні завантаження: завислі — у FAILED, недокачаний
+                // файл не лишаємо (інакше висить у папці як сміття).
+                for (item in listSafItems(appContext)) {
+                    var status = item.status
+                    if ((item.status == DownloadManager.STATUS_RUNNING ||
+                            item.status == DownloadManager.STATUS_PENDING) &&
+                        item.id !in activeIds
+                    ) {
+                        if (item.safDocUri.isNotBlank()) {
+                            try {
+                                val uri = Uri.parse(item.safDocUri)
+                                if (uri.authority == "media") {
+                                    appContext.contentResolver.delete(uri, null, null)
+                                } else if (uri.authority != "app.allbooks.fileprovider") {
+                                    DocumentsContract.deleteDocument(appContext.contentResolver, uri)
+                                }
+                            } catch (ignored: Exception) {
+                            }
+                        }
+                        cancelSafNotification(appContext, item.id)
+                        status = DownloadManager.STATUS_FAILED
+                    }
+                    val meta = readMetaRaw(appContext, item.id)
+                    rows += DownloadEntity(
+                        id = item.id,
+                        title = item.title,
+                        fileName = item.fileName,
+                        status = status,
+                        downloaded = item.downloaded,
+                        total = item.total,
+                        safDocUri = item.safDocUri,
+                        error = item.error,
+                        url = meta?.getOrNull(0) ?: "",
+                        folder = meta?.getOrNull(3) ?: "",
+                        user = meta?.getOrNull(4) ?: "",
+                        passEncrypted = meta?.getOrNull(5) ?: "",
+                        kind = meta?.getOrNull(6) ?: "saf"
+                    )
+                }
                 // DM-задачі: тільки метадані для повтору; живий статус
                 // і прогрес далі беруться з DownloadManager.
                 for (id in trackedIds(appContext)) {
+                    trackedDmIds.add(id)
                     val meta = readMetaRaw(appContext, id) ?: continue
                     rows += DownloadEntity(
                         id = id,
@@ -430,26 +407,7 @@ object Downloads {
                         kind = meta.getOrNull(6) ?: "dm"
                     )
                 }
-                // Ручні завантаження: стан + метадані, якщо є.
-                for (item in listSafItems(appContext)) {
-                    val meta = readMetaRaw(appContext, item.id)
-                    rows += DownloadEntity(
-                        id = item.id,
-                        title = item.title,
-                        fileName = item.fileName,
-                        status = item.status,
-                        downloaded = item.downloaded,
-                        total = item.total,
-                        safDocUri = item.safDocUri,
-                        error = item.error,
-                        url = meta?.getOrNull(0) ?: "",
-                        folder = meta?.getOrNull(3) ?: "",
-                        user = meta?.getOrNull(4) ?: "",
-                        passEncrypted = meta?.getOrNull(5) ?: "",
-                        kind = meta?.getOrNull(6) ?: "saf"
-                    )
-                }
-                if (rows.isNotEmpty()) db.downloadDao().insertAll(rows)
+                if (rows.isNotEmpty()) dao.insertAll(rows)
                 AppLog.d("Room migration: ${rows.size} rows")
             } catch (e: Exception) {
                 AppLog.d("Room migration failed: ${e.message}")
@@ -488,10 +446,11 @@ object Downloads {
             }
             val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
             val id = dm.enqueue(req)
-            saveTrackedIds(context, trackedIds(context) + id)
-            saveMeta(
-                context, id,
-                listOf(url, title, name, cleanFolder, user ?: "", pass ?: "", "dm")
+            trackedDmIds.add(id)
+            upsertRow(
+                context,
+                DownloadItem(id, title, name, DownloadManager.STATUS_PENDING, 0L, -1L, true),
+                url = url, folder = cleanFolder, user = user, pass = pass, kind = "dm"
             )
             if (!quiet) Toast.makeText(context, "${s.downloading}: $name", Toast.LENGTH_SHORT).show()
             true
@@ -523,7 +482,7 @@ object Downloads {
     ): Boolean {
         val appContext = context.applicationContext
         var id = System.currentTimeMillis()
-        while (readSafItem(appContext, id) != null) id++
+        while (id in activeIds || cachedRows.any { it.id == id }) id++
         // Черга: PENDING і без сповіщення, поки семафор не пустить
         // корутину — інакше пакет з 30 книг дає 30 сповіщень одразу.
         val item = DownloadItem(
@@ -531,18 +490,14 @@ object Downloads {
             status = DownloadManager.STATUS_PENDING,
             downloaded = 0L, total = -1L, canRetry = true
         )
-        saveSafItem(appContext, item)
-        saveMeta(
-            appContext, id,
-            listOf(url, title, name, folder, user ?: "", pass ?: "", "okhttp")
-        )
+        upsertRow(appContext, item, url = url, folder = folder, user = user, pass = pass, kind = "okhttp")
         if (!quiet) Toast.makeText(context, "${s.downloading}: $name", Toast.LENGTH_SHORT).show()
         activeIds.add(id)
         safScope.launch {
             try {
                 downloadSlots.withPermit {
             // Семафор пустив: тепер справді RUNNING — і сповіщення.
-            saveSafItem(appContext, item.copy(status = DownloadManager.STATUS_RUNNING))
+            upsertRow(appContext, item.copy(status = DownloadManager.STATUS_RUNNING))
             showSafNotification(appContext, s, item.copy(status = DownloadManager.STATUS_RUNNING))
             var downloaded = 0L
             var total = -1L
@@ -555,7 +510,7 @@ object Downloads {
                     status = status, downloaded = downloaded, total = total,
                     safDocUri = docUri?.toString() ?: "", error = errorMsg
                 )
-                saveSafItem(appContext, cur)
+                upsertRow(appContext, cur)
                 showSafNotification(appContext, s, cur)
             }
             try {
@@ -674,7 +629,7 @@ object Downloads {
     ): Boolean {
         val appContext = context.applicationContext
         var id = System.currentTimeMillis()
-        while (readSafItem(appContext, id) != null) id++
+        while (id in activeIds || cachedRows.any { it.id == id }) id++
         // Черга: PENDING і без сповіщення, поки семафор не пустить
         // корутину — інакше пакет з 30 книг дає 30 сповіщень одразу.
         val item = DownloadItem(
@@ -682,18 +637,14 @@ object Downloads {
             status = DownloadManager.STATUS_PENDING,
             downloaded = 0L, total = -1L, canRetry = true
         )
-        saveSafItem(appContext, item)
-        saveMeta(
-            appContext, id,
-            listOf(url, title, name, folderUri, user ?: "", pass ?: "", "saf")
-        )
+        upsertRow(appContext, item, url = url, folder = folderUri, user = user, pass = pass, kind = "saf")
         if (!quiet) Toast.makeText(context, "${s.downloading}: $name", Toast.LENGTH_SHORT).show()
         activeIds.add(id)
         safScope.launch {
             try {
                 downloadSlots.withPermit {
             // Семафор пустив: тепер справді RUNNING — і сповіщення.
-            saveSafItem(appContext, item.copy(status = DownloadManager.STATUS_RUNNING))
+            upsertRow(appContext, item.copy(status = DownloadManager.STATUS_RUNNING))
             showSafNotification(appContext, s, item.copy(status = DownloadManager.STATUS_RUNNING))
             var downloaded = 0L
             var total = -1L
@@ -705,7 +656,7 @@ object Downloads {
                     status = status, downloaded = downloaded, total = total,
                     safDocUri = docUri?.toString() ?: "", error = errorMsg
                 )
-                saveSafItem(appContext, cur)
+                upsertRow(appContext, cur)
                 showSafNotification(appContext, s, cur)
             }
             try {
@@ -771,7 +722,7 @@ object Downloads {
      *  Викликається з екрана «Завантаження» раз на 2 с для прогресу. */
     fun listDmItems(context: Context, s: AppStrings): List<DownloadItem> {
         val out = mutableListOf<DownloadItem>()
-        val ids = trackedIds(context)
+        val ids = trackedDmIds.toList()
         if (ids.isEmpty()) return out
         val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         val query = DownloadManager.Query().setFilterById(*ids.toLongArray())
@@ -795,7 +746,7 @@ object Downloads {
                 val total = if (totalCol >= 0) it.getLong(totalCol) else -1L
                 val uri = if (uriCol >= 0) it.getString(uriCol) ?: "" else ""
                 val fileName = uri.substringAfterLast('/').ifBlank { title }
-                out.add(DownloadItem(id, title, fileName, status, downloaded, total, hasMeta(context, id)))
+                out.add(DownloadItem(id, title, fileName, status, downloaded, total, cachedRows.find { it.id == id }?.hasMeta ?: false))
             }
         }
         return out
@@ -806,33 +757,25 @@ object Downloads {
      *  з DownloadManager (див. listDmItems). */
     fun observeSafItems(context: Context): Flow<List<DownloadItem>> =
         AppDatabase.get(context).downloadDao().observeAll()
-            .map { rows ->
-                rows.filter { it.kind != "dm" }.map { e ->
-                    DownloadItem(
-                        id = e.id, title = e.title, fileName = e.fileName,
-                        status = e.status, downloaded = e.downloaded, total = e.total,
-                        canRetry = e.hasMeta, safDocUri = e.safDocUri, error = e.error
-                    )
-                }
-            }
+            .map { rows -> rows.filter { it.kind != "dm" }.map(::entityToItem) }
             .flowOn(Dispatchers.IO)
 
-    /** Повний список для «Моїх книг» та інших місць без потоку.
-     *  Поки читає старі prefs; на Room перейде разом зі зняттям prefs. */
+    /** Повний список для «Моїх книг» та інших місць без потоку:
+     *  ручні — зі знімка Room, DM — живий статус. */
     fun list(context: Context, s: AppStrings): List<DownloadItem> {
         val out = mutableListOf<DownloadItem>()
-        out.addAll(listSafItems(context))
+        out.addAll(cachedRows.filter { it.kind != "dm" }.map(::entityToItem))
         out.addAll(listDmItems(context, s))
         // Старіші — внизу, нові — вгорі (за id, він росте)
         return out.sortedByDescending { it.id }
     }
 
     fun remove(context: Context, id: Long) {
-        val safItem = readSafItem(context, id)
-        if (safItem != null) {
-            if (safItem.safDocUri.isNotBlank()) {
+        val row = cachedRows.find { it.id == id }
+        if (row != null && row.kind != "dm") {
+            if (row.safDocUri.isNotBlank()) {
                 try {
-                    val uri = Uri.parse(safItem.safDocUri)
+                    val uri = Uri.parse(row.safDocUri)
                     when (uri.authority) {
                         // Файл з MediaStore (OkHttp-завантаження, Android 10+).
                         "media" -> context.contentResolver.delete(uri, null, null)
@@ -840,14 +783,11 @@ object Downloads {
                         // Android 10): FileProvider не видаляє, стираємо файл
                         // напряму за метаданими (папка/ім'я).
                         "app.allbooks.fileprovider" -> {
-                            val meta = readMeta(context, id)
-                            if (meta != null && meta.size >= 4) {
-                                File(
-                                    Environment.getExternalStoragePublicDirectory(
-                                        Environment.DIRECTORY_DOWNLOADS
-                                    ), "${meta[3]}/${meta[2]}"
-                                ).delete()
-                            }
+                            File(
+                                Environment.getExternalStoragePublicDirectory(
+                                    Environment.DIRECTORY_DOWNLOADS
+                                ), "${row.folder}/${row.fileName}"
+                            ).delete()
                         }
                         else -> DocumentsContract.deleteDocument(
                             context.contentResolver, uri
@@ -857,10 +797,8 @@ object Downloads {
                     // ігноруємо — головне прибрати зі списку
                 }
             }
-            clearSafItem(context, id)
-            clearMeta(context, id)
             cancelSafNotification(context, id)
-            mirrorDelete(context, id)
+            deleteRow(context, id)
             return
         }
         try {
@@ -869,14 +807,13 @@ object Downloads {
         } catch (e: Exception) {
             // ігноруємо — головне прибрати зі списку
         }
-        saveTrackedIds(context, trackedIds(context) - id)
-        clearMeta(context, id)
-        mirrorDelete(context, id)
+        trackedDmIds.remove(id)
+        deleteRow(context, id)
     }
 
     /** URI готового файлу завантаження (для «Відкрити» з «Моїх книг»). */
     fun uriFor(context: Context, id: Long): Uri? {
-        val safItem = readSafItem(context, id)
+        val safItem = cachedRows.find { it.id == id && it.kind != "dm" }?.let(::entityToItem)
         if (safItem != null) {
             if (safItem.safDocUri.isBlank()) return null
             return Uri.parse(safItem.safDocUri)
@@ -890,7 +827,7 @@ object Downloads {
     }
 
     fun open(context: Context, id: Long, s: AppStrings) {
-        val safItem = readSafItem(context, id)
+        val safItem = cachedRows.find { it.id == id && it.kind != "dm" }?.let(::entityToItem)
         if (safItem != null) {
             if (safItem.safDocUri.isBlank()) {
                 Toast.makeText(context, s.fileNotReady, Toast.LENGTH_SHORT).show()
