@@ -956,12 +956,13 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                                         modifier = Modifier.padding(bottom = 12.dp)
                                     )
                                 } else {
-                                    val annotated = remember(block, notes) {
+                                    // Колір маркера читається ТУТ, а не всередині remember:
+                                    // у лямбді remember @Composable-виклики заборонені.
+                                    val accentColor = MaterialTheme.colorScheme.primary
+                                    val annotated = remember(block, notes, accentColor) {
                                         buildAnnotatedString {
                                             append(block.text)
-                                            val accent = SpanStyle(
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
+                                            val accent = SpanStyle(color = accentColor)
                                             for (ref in visibleNotes) {
                                                 val end = (ref.offset + ref.label.length)
                                                     .coerceAtMost(block.text.length)
