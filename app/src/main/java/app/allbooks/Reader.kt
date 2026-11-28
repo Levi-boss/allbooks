@@ -789,6 +789,16 @@ object ReaderStore {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean("night", on).apply()
     }
+
+    /** E-Ink режим читалки: білий фон, чорний текст, без анімацій.
+     *  Виключає нічний режим (і навпаки) — одночасно тільки один. */
+    fun eink(c: Context): Boolean =
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("eink", false)
+
+    fun saveEink(c: Context, on: Boolean) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean("eink", on).apply()
+    }
 }
 
 /** Екран читання: заголовки й абзаци списком, A- / A+ — розмір шрифту. */
@@ -803,6 +813,7 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
     var failed by remember { mutableStateOf(false) }
     var fontSize by remember { mutableStateOf(ReaderStore.fontSize(context)) }
     var night by remember { mutableStateOf(ReaderStore.night(context)) }
+    var eink by remember { mutableStateOf(ReaderStore.eink(context)) }
     val focusRequester = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     val savedPos = remember(book) { ReaderStore.position(context, book) }
@@ -821,6 +832,26 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
     }
     // Чи є закладка на поточному видимому блоці.
     val currentBookmarked = markList.any { it.index == listState.firstVisibleItemIndex }
+
+    // Кольори читалки. E-Ink — білий фон і чорний текст (висококонтрастний);
+    // перемикання і гортання — миттєві, без анімацій (у читалці їх і нема:
+    // scrollToItem/scroll, жодного animateScrollToItem чи AnimatedVisibility).
+    val bgColor = if (eink) Color.White
+        else if (night) Color.Black
+        else MaterialTheme.colorScheme.background
+    val textColor = if (eink) Color.Black
+        else if (night) Color(0xFFB0B0B0)
+        else Color.Unspecified
+    val headingColor = if (eink) Color.Black
+        else if (night) Color(0xFFD0D0D0)
+        else Color.Unspecified
+    val barColor = if (eink) Color.White
+        else if (night) Color.Black
+        else if (dark) Color(0xFF121212)
+        else Color.White
+    val sheetColor = if (eink) Color.White
+        else if (night) Color.Black
+        else MaterialTheme.colorScheme.surface
 
     fun savePosition() {
         ReaderStore.savePosition(
@@ -871,7 +902,7 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                     else -> false
                 }
             },
-        containerColor = if (night) Color.Black else MaterialTheme.colorScheme.background,
+        containerColor = bgColor,
         topBar = {
             TopAppBar(
                 title = {
@@ -899,8 +930,20 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                     }
                     TextButton(onClick = {
                         night = !night
+                        if (night) {
+                            eink = false
+                            ReaderStore.saveEink(context, false)
+                        }
                         ReaderStore.saveNight(context, night)
                     }) { Text(if (night) "☀" else "☾") }
+                    TextButton(onClick = {
+                        eink = !eink
+                        if (eink) {
+                            night = false
+                            ReaderStore.saveNight(context, false)
+                        }
+                        ReaderStore.saveEink(context, eink)
+                    }) { Text(if (eink) "E-Ink ●" else "E-Ink ○") }
                     TextButton(onClick = {
                         fontSize = (fontSize - 2f).coerceAtLeast(12f)
                         ReaderStore.saveFontSize(context, fontSize)
@@ -911,8 +954,7 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                     }) { Text("A+") }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = if (night) Color.Black
-                        else if (dark) Color(0xFF121212) else Color.White
+                    containerColor = barColor
                 )
             )
         }
@@ -921,7 +963,7 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
             failed -> Box(
                 Modifier.fillMaxSize().padding(padding).padding(24.dp),
                 contentAlignment = Alignment.Center
-            ) { Text(s.readFailed, color = if (night) Color(0xFFB0B0B0) else Color.Unspecified) }
+            ) { Text(s.readFailed, color = textColor) }
             blocks == null -> Box(
                 Modifier.fillMaxSize().padding(padding),
                 contentAlignment = Alignment.Center
@@ -940,7 +982,7 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = (fontSize + 4f).sp,
-                                color = if (night) Color(0xFFD0D0D0) else Color.Unspecified,
+                                color = headingColor,
                                 modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
                             )
                             is Block.Para -> {
@@ -952,13 +994,16 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                                         block.text,
                                         fontSize = fontSize.sp,
                                         lineHeight = (fontSize + 8f).sp,
-                                        color = if (night) Color(0xFFB0B0B0) else Color.Unspecified,
+                                        color = textColor,
                                         modifier = Modifier.padding(bottom = 12.dp)
                                     )
                                 } else {
                                     // Колір маркера читається ТУТ, а не всередині remember:
                                     // у лямбді remember @Composable-виклики заборонені.
-                                    val accentColor = MaterialTheme.colorScheme.primary
+                                    // В E-Ink — чорний: primary темної теми на білому
+                                    // був би блідим.
+                                    val accentColor = if (eink) Color.Black
+                                        else MaterialTheme.colorScheme.primary
                                     val annotated = remember(block, notes, accentColor) {
                                         buildAnnotatedString {
                                             append(block.text)
@@ -980,8 +1025,7 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                                         style = TextStyle(
                                             fontSize = fontSize.sp,
                                             lineHeight = (fontSize + 8f).sp,
-                                            color = if (night) Color(0xFFB0B0B0)
-                                                else Color.Unspecified
+                                            color = textColor
                                         ),
                                         modifier = Modifier.padding(bottom = 12.dp),
                                         onClick = { offset ->
@@ -1012,7 +1056,10 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
 
     // Лист змісту і закладок: клік переходить до розділу або закладки.
     if (showSheet) {
-        ModalBottomSheet(onDismissRequest = { showSheet = false }) {
+        ModalBottomSheet(
+            onDismissRequest = { showSheet = false },
+            containerColor = sheetColor
+        ) {
             LazyColumn(
                 Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
@@ -1080,7 +1127,10 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
     // Лист виноски: текст примітки; закривається свайпом — читач лишається
     // точно там, де натиснув на маркер.
     footnote?.let { (label, text) ->
-        ModalBottomSheet(onDismissRequest = { footnote = null }) {
+        ModalBottomSheet(
+            onDismissRequest = { footnote = null },
+            containerColor = sheetColor
+        ) {
             LazyColumn(
                 Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
@@ -1097,7 +1147,7 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                         text,
                         fontSize = fontSize.sp,
                         lineHeight = (fontSize + 8f).sp,
-                        color = if (night) Color(0xFFB0B0B0) else Color.Unspecified
+                        color = textColor
                     )
                 }
             }
