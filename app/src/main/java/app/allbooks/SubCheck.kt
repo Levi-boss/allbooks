@@ -11,9 +11,13 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import app.allbooks.net.Net
+import app.allbooks.net.NetSettings
+import app.allbooks.opds.Entry
+import app.allbooks.opds.Link
 import app.allbooks.opds.OpdsParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
 import java.io.ByteArrayInputStream
 
 /**
@@ -25,6 +29,85 @@ object SubCheck {
     private const val CHANNEL_ID = "bookmriya_subscriptions"
     private const val NOTIFICATION_ID = 1001
 
+    /** Книга проходить фільтр, якщо ключових слів нема або хоч одне
+     *  (через кому) є підрядком назви чи імені автора (без регістру). */
+    fun matchesKeywords(entry: Entry, keywords: String): Boolean {
+        val words = keywords.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        if (words.isEmpty()) return true
+        val haystack = (listOf(entry.title) + entry.authors.map { it.name })
+            .joinToString(" ").lowercase()
+        return words.any { haystack.contains(it) }
+    }
+
+    /** Посилання на завантаження у бажаному форматі (fb2/epub/txt);
+     *  якщо такого нема — найкраще доступне (preferredLink). */
+    fun linkForFormat(entry: Entry, preferredFormat: String?): Link? {
+        val links = entry.links.filter { it.isAcquisition }
+        if (links.isEmpty()) return null
+        val fmt = preferredFormat?.trim()?.lowercase().orEmpty()
+        if (fmt.isNotEmpty()) {
+            val ranked = links.filter { it.type.lowercase().contains(fmt) }
+            if (ranked.isNotEmpty()) return Downloads.preferredLink(entry.copy(links = ranked))
+        }
+        return Downloads.preferredLink(entry)
+    }
+
+    /** Одна перевірка підписки: фід → оновлена підписка + свіжі
+     *  (щойно виявлені) записи, що відповідають фільтру.
+     *  knownIds — усі id фіда (як раніше); newIds і свіжі —
+     *  тільки ті, що пройшли фільтр за ключовими словами. */
+    fun checkOne(client: OkHttpClient, sub: Subscription): Pair<Subscription, List<Entry>> {
+        val r = Net.fetchFirst(
+            client, listOf(sub.url),
+            sub.user.ifBlank { null }, sub.pass.ifBlank { null }
+        )
+        val feed = OpdsParser.parse(ByteArrayInputStream(r.bytes), r.url)
+        val allIds = feed.entries.map { it.id }.toSet()
+        val matching = feed.entries.filter { matchesKeywords(it, sub.includeKeywords) }
+        val matchingIds = matching.map { it.id }.toSet()
+        // Нові id накопичуємо: інакше мітка «НОВЕ» зникала вже
+        // після наступної перевірки, навіть якщо користувач
+        // книгу не бачив. Перша перевірка (відомих ще нема) —
+        // лише запам'ятовує базу, без «нових» і без сповіщення.
+        val newIds = if (sub.knownIds.isEmpty()) {
+            sub.newIds intersect matchingIds
+        } else {
+            (sub.newIds + (matchingIds - sub.knownIds)) intersect matchingIds
+        }
+        val fresh = if (sub.knownIds.isEmpty()) {
+            emptyList()
+        } else {
+            matching.filter { it.id !in sub.knownIds }
+        }
+        return sub.copy(
+            knownIds = allIds,
+            newIds = newIds,
+            lastCheck = System.currentTimeMillis()
+        ) to fresh
+    }
+
+    /** Автозавантаження свіжих книг підписки (якщо ввімкнено):
+     *  кожна — у бажаному форматі, тихо (без тостів). */
+    fun autoDownloadFresh(
+        context: Context, settings: NetSettings, s: AppStrings,
+        sub: Subscription, fresh: List<Entry>
+    ) {
+        if (!sub.autoDownload || fresh.isEmpty()) return
+        for (entry in fresh) {
+            try {
+                val link = linkForFormat(entry, sub.preferredFormat) ?: continue
+                Downloads.start(
+                    context, entry, link, s,
+                    sub.user.ifBlank { null }, sub.pass.ifBlank { null },
+                    settings.downloadFolder, settings, settings.safFolderUri,
+                    quiet = true
+                )
+            } catch (e: Exception) {
+                AppLog.d("SubCheck autodownload failed for ${entry.title}: ${e.message}")
+            }
+        }
+    }
+
     suspend fun run(context: Context) {
         val settings = SettingsStore.load(context)
         if (!settings.notifyNewBooks) return
@@ -32,40 +115,25 @@ object SubCheck {
         val s = AppLanguages.stringsFor(lang)
         val subs = SubscriptionsStore.load(context)
         if (subs.isEmpty()) return
-        val updated = withContext(Dispatchers.IO) {
+        val results = withContext(Dispatchers.IO) {
             val client = Net.buildClient(settings)
             subs.map { sub ->
                 try {
-                    val r = Net.fetchFirst(
-                        client, listOf(sub.url),
-                        sub.user.ifBlank { null }, sub.pass.ifBlank { null }
-                    )
-                    val feed = OpdsParser.parse(ByteArrayInputStream(r.bytes), r.url)
-                    val ids = feed.entries.map { it.id }.toSet()
-                    // Нові id накопичуємо: інакше мітка «НОВЕ» зникала вже
-                    // після наступної перевірки, навіть якщо користувач
-                    // книгу не бачив. Перша перевірка (відомих ще нема) —
-                    // лише запам'ятовує базу, без «нових» і без сповіщення.
-                    val newIds = if (sub.knownIds.isEmpty()) {
-                        sub.newIds intersect ids
-                    } else {
-                        (sub.newIds + (ids - sub.knownIds)) intersect ids
-                    }
-                    sub.copy(
-                        knownIds = ids,
-                        newIds = newIds,
-                        lastCheck = System.currentTimeMillis()
-                    )
+                    checkOne(client, sub)
                 } catch (e: Exception) {
                     AppLog.d("SubCheck failed for ${sub.name}: ${e.message}")
-                    sub
+                    sub to emptyList()
                 }
             }
         }
+        val updated = results.map { it.first }
         SubscriptionsStore.save(context, updated)
-        val fresh = updated.filter { it.newIds.isNotEmpty() }
-        if (fresh.isNotEmpty()) {
-            showNotification(context, s, fresh)
+        results.forEach { (sub, fresh) ->
+            autoDownloadFresh(context, settings, s, sub, fresh)
+        }
+        val freshSubs = updated.filter { it.newIds.isNotEmpty() }
+        if (freshSubs.isNotEmpty()) {
+            showNotification(context, s, freshSubs)
         }
     }
 

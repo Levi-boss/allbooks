@@ -10,7 +10,12 @@ data class Subscription(
     val newIds: Set<String> = emptySet(),
     val lastCheck: Long = 0L,
     val user: String = "",
-    val pass: String = ""
+    val pass: String = "",
+    // Фільтри (3.1): ключові слова (через кому, за назвою/автором),
+    // бажаний формат (fb2/epub/txt, null — будь-який), автозавантаження.
+    val includeKeywords: String = "",
+    val preferredFormat: String? = null,
+    val autoDownload: Boolean = false
 )
 
 object SubscriptionsStore {
@@ -20,7 +25,7 @@ object SubscriptionsStore {
     fun load(c: Context): List<Subscription> {
         val raw = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "") ?: ""
         return raw.lines().mapNotNull { line ->
-            // Формат: тип|назва|адреса|відомі id через кому|нові id через кому|час перевірки|логін|пароль
+            // Формат: тип|назва|адреса|відомі id через кому|нові id через кому|час перевірки|логін|пароль|ключові слова|формат|автозавантаження (1/0)
             val parts = line.split('|')
             if (parts.size < 3 || parts[2].isBlank()) null
             else Subscription(
@@ -33,7 +38,10 @@ object SubscriptionsStore {
                 user = parts.getOrNull(6) ?: "",
                 // Пароль зберігається зашифрованим (SecretBox); старі
                 // незашифровані значення читаються як є.
-                pass = SecretBox.decrypt(parts.getOrNull(7) ?: "")
+                pass = SecretBox.decrypt(parts.getOrNull(7) ?: ""),
+                includeKeywords = parts.getOrNull(8) ?: "",
+                preferredFormat = parts.getOrNull(9)?.ifBlank { null },
+                autoDownload = parts.getOrNull(10) == "1"
             )
         }
     }
@@ -46,7 +54,9 @@ object SubscriptionsStore {
                 it.knownIds.joinToString(","),
                 it.newIds.joinToString(","),
                 it.lastCheck.toString(),
-                clean(it.user), SecretBox.encrypt(it.pass)
+                clean(it.user), SecretBox.encrypt(it.pass),
+                clean(it.includeKeywords), it.preferredFormat ?: "",
+                if (it.autoDownload) "1" else "0"
             ).joinToString("|")
         }
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, raw).apply()

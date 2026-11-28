@@ -67,6 +67,9 @@ object Backup {
             o.put("new_ids", JSONArray(sub.newIds.toList()))
             o.put("last_check", sub.lastCheck)
             o.put("user", sub.user)
+            o.put("keywords", sub.includeKeywords)
+            o.put("format", sub.preferredFormat ?: "")
+            o.put("auto_download", sub.autoDownload)
             subs.put(o)
         }
         root.put("subscriptions", subs)
@@ -196,7 +199,10 @@ object Backup {
                         knownIds = o.optStringSet("known_ids"),
                         newIds = o.optStringSet("new_ids"),
                         lastCheck = o.optLong("last_check", 0L),
-                        user = o.optString("user", "")
+                        user = o.optString("user", ""),
+                        includeKeywords = o.optString("keywords", ""),
+                        preferredFormat = o.optString("format", "").ifBlank { null },
+                        autoDownload = o.optBoolean("auto_download", false)
                     )
                 )
                 haveUrls.add(url)
