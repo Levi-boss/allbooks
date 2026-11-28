@@ -43,11 +43,17 @@ interface DownloadDao {
     @Query("SELECT COUNT(*) FROM downloads")
     suspend fun count(): Int
 
+    @Query("SELECT * FROM downloads WHERE id = :id")
+    suspend fun getById(id: Long): DownloadEntity?
+
     @Query("SELECT * FROM downloads ORDER BY id DESC")
     fun observeAll(): Flow<List<DownloadEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(items: List<DownloadEntity>)
+
+    @Query("DELETE FROM downloads WHERE id = :id")
+    suspend fun deleteById(id: Long)
 }
 
 @Database(entities = [DownloadEntity::class], version = 1, exportSchema = false)

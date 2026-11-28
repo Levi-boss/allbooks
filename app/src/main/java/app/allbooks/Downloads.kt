@@ -24,6 +24,9 @@ import app.allbooks.opds.Link
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -106,6 +109,7 @@ object Downloads {
         if (safe.size > 5) safe[5] = SecretBox.encrypt(safe[5])
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(META_PREFIX + id, safe.joinToString("\u0001")).apply()
+        mirrorMeta(c, id, safe)
     }
 
     private fun hasMeta(c: Context, id: Long): Boolean =
@@ -138,6 +142,7 @@ object Downloads {
             item.error
         ).joinToString("\u0001")
         safPrefs(c).edit().putString(SAF_ITEM_PREFIX + item.id, raw).apply()
+        mirrorSafItem(c, item)
     }
 
     private fun readSafItem(c: Context, id: Long): DownloadItem? {
@@ -159,6 +164,71 @@ object Downloads {
 
     private fun clearSafItem(c: Context, id: Long) {
         safPrefs(c).edit().remove(SAF_ITEM_PREFIX + id).apply()
+    }
+
+    // --- Дзеркало в Room: кожен запис у prefs дублюється в Room,
+    // щоб екран «Завантаження» читав живий потік. Виклики — у фоні,
+    // помилка дзеркала не валить завантаження (наступний запуск
+    // доливає пропущене міграцією). Пароль тут уже зашифрований.
+    private fun mirrorMeta(c: Context, id: Long, safe: List<String>) {
+        safScope.launch {
+            try {
+                val dao = AppDatabase.get(c).downloadDao()
+                val old = dao.getById(id)
+                dao.insertAll(listOf(DownloadEntity(
+                    id = id,
+                    title = old?.title ?: (safe.getOrNull(1) ?: ""),
+                    fileName = old?.fileName ?: (safe.getOrNull(2) ?: ""),
+                    status = old?.status ?: DownloadManager.STATUS_PENDING,
+                    downloaded = old?.downloaded ?: 0L,
+                    total = old?.total ?: -1L,
+                    safDocUri = old?.safDocUri ?: "",
+                    error = old?.error ?: "",
+                    url = safe.getOrNull(0) ?: "",
+                    folder = safe.getOrNull(3) ?: "",
+                    user = safe.getOrNull(4) ?: "",
+                    passEncrypted = safe.getOrNull(5) ?: "",
+                    kind = safe.getOrNull(6) ?: "dm"
+                )))
+            } catch (e: Exception) {
+                AppLog.d("Room mirror meta failed: ${e.message}")
+            }
+        }
+    }
+
+    private fun mirrorSafItem(c: Context, item: DownloadItem) {
+        safScope.launch {
+            try {
+                val meta = readMetaRaw(c, item.id)
+                AppDatabase.get(c).downloadDao().insertAll(listOf(DownloadEntity(
+                    id = item.id,
+                    title = item.title,
+                    fileName = item.fileName,
+                    status = item.status,
+                    downloaded = item.downloaded,
+                    total = item.total,
+                    safDocUri = item.safDocUri,
+                    error = item.error,
+                    url = meta?.getOrNull(0) ?: "",
+                    folder = meta?.getOrNull(3) ?: "",
+                    user = meta?.getOrNull(4) ?: "",
+                    passEncrypted = meta?.getOrNull(5) ?: "",
+                    kind = meta?.getOrNull(6) ?: "saf"
+                )))
+            } catch (e: Exception) {
+                AppLog.d("Room mirror item failed: ${e.message}")
+            }
+        }
+    }
+
+    private fun mirrorDelete(c: Context, id: Long) {
+        safScope.launch {
+            try {
+                AppDatabase.get(c).downloadDao().deleteById(id)
+            } catch (e: Exception) {
+                AppLog.d("Room mirror delete failed: ${e.message}")
+            }
+        }
     }
 
     private fun listSafItems(c: Context): List<DownloadItem> {
@@ -335,13 +405,15 @@ object Downloads {
      *  сховище — Room ніде не читається. Пароль копіюється зашифрованим
      *  (SecretBox), без розшифровки. Викликається при запуску застосунку,
      *  одразу після failStale, щоб завислі записи вже мали статус FAILED.
+     *  Запис — ідемпотентний (REPLACE за id), тому міграція щоразу
+     *  дописує в Room те, що могло не потрапити туди дзеркальними
+     *  записами (напр., застосунок загинув між записами).
      *  Помилка міграції не повинна валити застосунок. */
     fun migrateToRoomIfNeeded(context: Context) {
         val appContext = context.applicationContext
         safScope.launch {
             try {
                 val db = AppDatabase.get(appContext)
-                if (db.downloadDao().count() > 0) return@launch
                 val rows = mutableListOf<DownloadEntity>()
                 // DM-задачі: тільки метадані для повтору; живий статус
                 // і прогрес далі беруться з DownloadManager.
@@ -695,37 +767,62 @@ object Downloads {
         return true
     }
 
+    /** DM-задачі з живим статусом із DownloadManager (один запит на всі id).
+     *  Викликається з екрана «Завантаження» раз на 2 с для прогресу. */
+    fun listDmItems(context: Context, s: AppStrings): List<DownloadItem> {
+        val out = mutableListOf<DownloadItem>()
+        val ids = trackedIds(context)
+        if (ids.isEmpty()) return out
+        val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val query = DownloadManager.Query().setFilterById(*ids.toLongArray())
+        val cursor: Cursor = try {
+            dm.query(query)
+        } catch (e: Exception) {
+            return out
+        }
+        cursor.use {
+            val idCol = it.getColumnIndex(DownloadManager.COLUMN_ID)
+            val titleCol = it.getColumnIndex(DownloadManager.COLUMN_TITLE)
+            val statusCol = it.getColumnIndex(DownloadManager.COLUMN_STATUS)
+            val downloadedCol = it.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+            val totalCol = it.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+            val uriCol = it.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI)
+            while (it.moveToNext()) {
+                val id = if (idCol >= 0) it.getLong(idCol) else continue
+                val title = if (titleCol >= 0) it.getString(titleCol) ?: s.book else s.book
+                val status = if (statusCol >= 0) it.getInt(statusCol) else DownloadManager.STATUS_FAILED
+                val downloaded = if (downloadedCol >= 0) it.getLong(downloadedCol) else 0L
+                val total = if (totalCol >= 0) it.getLong(totalCol) else -1L
+                val uri = if (uriCol >= 0) it.getString(uriCol) ?: "" else ""
+                val fileName = uri.substringAfterLast('/').ifBlank { title }
+                out.add(DownloadItem(id, title, fileName, status, downloaded, total, hasMeta(context, id)))
+            }
+        }
+        return out
+    }
+
+    /** Ручні завантаження (SAF/OkHttp) з Room — живий потік для екрана
+     *  «Завантаження». DM-задачі тут нема: їхній статус живий
+     *  з DownloadManager (див. listDmItems). */
+    fun observeSafItems(context: Context): Flow<List<DownloadItem>> =
+        AppDatabase.get(context).downloadDao().observeAll()
+            .map { rows ->
+                rows.filter { it.kind != "dm" }.map { e ->
+                    DownloadItem(
+                        id = e.id, title = e.title, fileName = e.fileName,
+                        status = e.status, downloaded = e.downloaded, total = e.total,
+                        canRetry = e.hasMeta, safDocUri = e.safDocUri, error = e.error
+                    )
+                }
+            }
+            .flowOn(Dispatchers.IO)
+
+    /** Повний список для «Моїх книг» та інших місць без потоку.
+     *  Поки читає старі prefs; на Room перейде разом зі зняттям prefs. */
     fun list(context: Context, s: AppStrings): List<DownloadItem> {
         val out = mutableListOf<DownloadItem>()
         out.addAll(listSafItems(context))
-        val ids = trackedIds(context)
-        if (ids.isNotEmpty()) {
-            val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-            val query = DownloadManager.Query().setFilterById(*ids.toLongArray())
-            val cursor: Cursor = try {
-                dm.query(query)
-            } catch (e: Exception) {
-                return out.sortedByDescending { it.id }
-            }
-            cursor.use {
-                val idCol = it.getColumnIndex(DownloadManager.COLUMN_ID)
-                val titleCol = it.getColumnIndex(DownloadManager.COLUMN_TITLE)
-                val statusCol = it.getColumnIndex(DownloadManager.COLUMN_STATUS)
-                val downloadedCol = it.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
-                val totalCol = it.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
-                val uriCol = it.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI)
-                while (it.moveToNext()) {
-                    val id = if (idCol >= 0) it.getLong(idCol) else continue
-                    val title = if (titleCol >= 0) it.getString(titleCol) ?: s.book else s.book
-                    val status = if (statusCol >= 0) it.getInt(statusCol) else DownloadManager.STATUS_FAILED
-                    val downloaded = if (downloadedCol >= 0) it.getLong(downloadedCol) else 0L
-                    val total = if (totalCol >= 0) it.getLong(totalCol) else -1L
-                    val uri = if (uriCol >= 0) it.getString(uriCol) ?: "" else ""
-                    val fileName = uri.substringAfterLast('/').ifBlank { title }
-                    out.add(DownloadItem(id, title, fileName, status, downloaded, total, hasMeta(context, id)))
-                }
-            }
-        }
+        out.addAll(listDmItems(context, s))
         // Старіші — внизу, нові — вгорі (за id, він росте)
         return out.sortedByDescending { it.id }
     }
@@ -763,6 +860,7 @@ object Downloads {
             clearSafItem(context, id)
             clearMeta(context, id)
             cancelSafNotification(context, id)
+            mirrorDelete(context, id)
             return
         }
         try {
@@ -773,6 +871,7 @@ object Downloads {
         }
         saveTrackedIds(context, trackedIds(context) - id)
         clearMeta(context, id)
+        mirrorDelete(context, id)
     }
 
     /** URI готового файлу завантаження (для «Відкрити» з «Моїх книг»). */
