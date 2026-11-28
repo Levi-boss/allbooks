@@ -936,14 +936,19 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                         }
                         ReaderStore.saveNight(context, night)
                     }) { Text(if (night) "☀" else "☾") }
-                    TextButton(onClick = {
-                        eink = !eink
-                        if (eink) {
-                            night = false
-                            ReaderStore.saveNight(context, false)
-                        }
-                        ReaderStore.saveEink(context, eink)
-                    }) { Text(if (eink) "E-Ink ●" else "E-Ink ○") }
+                    // Короткий напис і тісні відступи: широка кнопка
+                    // «E-Ink ●» не влазила в панель — «Зміст» наїжджав на «Назад».
+                    TextButton(
+                        onClick = {
+                            eink = !eink
+                            if (eink) {
+                                night = false
+                                ReaderStore.saveNight(context, false)
+                            }
+                            ReaderStore.saveEink(context, eink)
+                        },
+                        contentPadding = PaddingValues(horizontal = 4.dp)
+                    ) { Text("E-Ink") }
                     TextButton(onClick = {
                         fontSize = (fontSize - 2f).coerceAtLeast(12f)
                         ReaderStore.saveFontSize(context, fontSize)
