@@ -992,127 +992,6 @@ fun CatalogScreen() {
     }
 }
 
-@Composable
-private fun CatalogDialog(
-    s: AppStrings,
-    initial: Catalog?,
-    proxyMode: ProxyMode,
-    onDismiss: () -> Unit,
-    onSave: (String, String, String, String) -> Unit
-) {
-    var name by remember { mutableStateOf(initial?.name ?: "") }
-    var url by remember { mutableStateOf(initial?.urls?.firstOrNull() ?: "") }
-    var user by remember { mutableStateOf(initial?.user ?: "") }
-    var pass by remember { mutableStateOf(initial?.pass ?: "") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) s.addCatalogTitle else s.editCatalogTitle) },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    singleLine = true,
-                    label = { Text(s.name) }
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    singleLine = true,
-                    label = { Text(s.opdsAddress) }
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = user,
-                    onValueChange = { user = it },
-                    singleLine = true,
-                    label = { Text(s.loginOptional) }
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = pass,
-                    onValueChange = { pass = it },
-                    singleLine = true,
-                    label = { Text(s.passwordOptional) },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
-                )
-                if (pass.isNotBlank() && httpPasswordWarning(url, proxyMode)) {
-                    Text(
-                        s.authHttpWarning,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(top = 8.dp)
-                    )
-                }
-                if (initial == null) {
-                    Text(
-                        s.authNote,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(top = 8.dp)
-                    )
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { onSave(name, url, user, pass) }) { Text(if (initial == null) s.add else s.save) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(s.cancel) } }
-    )
-}
-
-/** Діалог логіна/пароля, коли каталог повернув HTTP 401. */
-@Composable
-private fun AuthDialog(
-    s: AppStrings,
-    catalogName: String,
-    isHttp: Boolean,
-    initialUser: String,
-    initialPass: String,
-    onDismiss: () -> Unit,
-    onSave: (String, String) -> Unit
-) {
-    var user by remember { mutableStateOf(initialUser) }
-    var pass by remember { mutableStateOf(initialPass) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(s.authRequiredTitle + ": " + catalogName) },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = user,
-                    onValueChange = { user = it },
-                    singleLine = true,
-                    label = { Text(s.loginOptional) }
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = pass,
-                    onValueChange = { pass = it },
-                    singleLine = true,
-                    label = { Text(s.passwordOptional) },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
-                )
-                Text(
-                    s.authNote,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 8.dp)
-                )
-                if (isHttp) {
-                    Text(
-                        s.authHttpWarning,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(top = 8.dp)
-                    )
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { onSave(user.trim(), pass) }) { Text(s.save) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(s.cancel) } }
-    )
-}
-
 // Чи питали вже про сповіщення (один раз — і більше не питаємо).
 private const val NOTIF_PREFS = "allbooks_notif"
 private const val KEY_NOTIF_ASKED = "asked"
@@ -1129,7 +1008,7 @@ private fun markNotifAsked(c: Context) {
 // Пароль піде незашифрованим: адреса http, хост публічний, проксі
 // вимкнено. Домашні сервери (локальна мережа, .local) і Tor (.onion)
 // не чіпаємо; фільтр, що блокує локальні IP, не додаємо.
-private fun httpPasswordWarning(url: String, proxyMode: ProxyMode): Boolean {
+fun httpPasswordWarning(url: String, proxyMode: ProxyMode): Boolean {
     if (proxyMode != ProxyMode.NONE) return false
     val u = try {
         java.net.URL(url)
