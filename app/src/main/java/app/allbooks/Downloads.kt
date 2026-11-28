@@ -24,9 +24,11 @@ import app.allbooks.opds.Link
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -38,6 +40,7 @@ import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.Collections
 
 data class DownloadItem(
@@ -85,6 +88,27 @@ object Downloads {
 
     private val safScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
+    // Черга записів у Room: усі upsert/delete йдуть строго по черзі,
+    // інакше запізнілий PENDING/RUNNING може перетерти фінальний
+    // SUCCESSFUL/FAILED (гонка записів, звіт №4 пункт 5).
+    private val dbQueue = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+
+    init {
+        safScope.launch {
+            for (op in dbQueue) {
+                try {
+                    op()
+                } catch (e: Exception) {
+                    AppLog.d("Room op failed: ${e.message}")
+                }
+            }
+        }
+    }
+
+    private fun enqueueDb(op: suspend () -> Unit) {
+        dbQueue.trySend(op)
+    }
+
     // id завантажень OkHttp/SAF, чиї корутини зараз живі. Міграція їх
     // пропускає: поворот екрана (новий onCreate) не повинен валити
     // завантаження, що ще йдуть. Набір лише в пам'яті — після загибелі
@@ -107,9 +131,13 @@ object Downloads {
     @Volatile
     private var cachedRows: List<DownloadEntity> = emptyList()
 
+    // Колектор кешу Room стартує один раз за життя процесу:
+    // migrateToRoomIfNeeded викликається при кожному onCreate.
+    private val cacheStarted = AtomicBoolean(false)
+
     // DM-id, відстежувані в цьому запуску (в пам'яті; при старті
-    // заповнюються міграцією). Потрібні, щоб listDmItems бачив
-    // DM-задачі одразу, не чекаючи Room.
+    // заповнюються з рядків Room колектором кешу). Потрібні, щоб
+    // listDmItems бачив DM-задачі одразу, не чекаючи Room.
     private val trackedDmIds = Collections.synchronizedSet(mutableSetOf<Long>())
 
     private fun entityToItem(e: DownloadEntity): DownloadItem =
@@ -126,7 +154,7 @@ object Downloads {
         url: String? = null, folder: String? = null,
         user: String? = null, pass: String? = null, kind: String? = null
     ) {
-        safScope.launch {
+        enqueueDb {
             try {
                 val dao = AppDatabase.get(c).downloadDao()
                 val old = dao.getById(item.id)
@@ -147,7 +175,7 @@ object Downloads {
     }
 
     private fun deleteRow(c: Context, id: Long) {
-        safScope.launch {
+        enqueueDb {
             try {
                 AppDatabase.get(c).downloadDao().deleteById(id)
             } catch (e: Exception) {
@@ -333,82 +361,121 @@ object Downloads {
     }
 
     /** Одноразова міграція старих prefs у Room. Викликається при запуску
-     *  застосунку. Заодно: завислі ручні завантаження (процес загинув,
-     *  поки вони висіли RUNNING/PENDING) — у FAILED, щоб їх можна було
-     *  повторити зі списку (метадані збережені, canRetry = true).
-     *  Пароль копіюється зашифрованим (SecretBox), без розшифровки.
-     *  Запис — ідемпотентний (REPLACE за id). Помилка міграції не
-     *  повинна валити застосунок. */
+     *  застосунку — при КОЖНОМУ onCreate (запуск, поворот, зміна теми/мови),
+     *  тому: міграція prefs — лише раз за прапорцем, колектор кешу — один
+     *  на процес, а завислі ручні завантаження перевіряються в Room
+     *  при кожному запуску. Пароль копіюється зашифрованим (SecretBox),
+     *  без розшифровки. Помилка міграції не повинна валити застосунок. */
     fun migrateToRoomIfNeeded(context: Context) {
         val appContext = context.applicationContext
         safScope.launch {
-            // Живий кеш рядків Room для місць без потоку.
-            launch {
-                AppDatabase.get(appContext).downloadDao().observeAll()
-                    .catch { e -> AppLog.d("Room cache failed: ${e.message}") }
-                    .collect { cachedRows = it }
+            // 1. Кеш рядків Room: один колектор на процес. DM-задачі
+            // беремо з Room, а не зі старих prefs (звіт №4, №1).
+            if (cacheStarted.compareAndSet(false, true)) {
+                launch {
+                    AppDatabase.get(appContext).downloadDao().observeAll()
+                        .catch { e -> AppLog.d("Room cache failed: ${e.message}") }
+                        .collect { rows ->
+                            cachedRows = rows
+                            rows.filter { it.kind == "dm" }
+                                .forEach { trackedDmIds.add(it.id) }
+                        }
+                }
             }
             try {
                 val db = AppDatabase.get(appContext)
                 val dao = db.downloadDao()
-                val rows = mutableListOf<DownloadEntity>()
-                // Ручні завантаження: завислі — у FAILED, недокачаний
-                // файл не лишаємо (інакше висить у папці як сміття).
-                for (item in listSafItems(appContext)) {
-                    var status = item.status
-                    if ((item.status == DownloadManager.STATUS_RUNNING ||
-                            item.status == DownloadManager.STATUS_PENDING) &&
-                        item.id !in activeIds
-                    ) {
-                        if (item.safDocUri.isNotBlank()) {
-                            try {
-                                val uri = Uri.parse(item.safDocUri)
-                                if (uri.authority == "media") {
-                                    appContext.contentResolver.delete(uri, null, null)
-                                } else if (uri.authority != "app.allbooks.fileprovider") {
-                                    DocumentsContract.deleteDocument(appContext.contentResolver, uri)
+
+                // 2. Старі prefs: лише один раз (звіт №4, №3), інакше
+                // видалене користувачем поверталося б при кожному запуску.
+                val flags = appContext.getSharedPreferences(
+                    "allbooks_migration", Context.MODE_PRIVATE
+                )
+                if (!flags.getBoolean("downloads_prefs_to_room", false)) {
+                    val rows = mutableListOf<DownloadEntity>()
+                    // Ручні завантаження: завислі — у FAILED, недокачаний
+                    // файл не лишаємо (інакше висить у папці як сміття).
+                    for (item in listSafItems(appContext)) {
+                        var status = item.status
+                        if ((item.status == DownloadManager.STATUS_RUNNING ||
+                                item.status == DownloadManager.STATUS_PENDING) &&
+                            item.id !in activeIds
+                        ) {
+                            if (item.safDocUri.isNotBlank()) {
+                                try {
+                                    val uri = Uri.parse(item.safDocUri)
+                                    if (uri.authority == "media") {
+                                        appContext.contentResolver.delete(uri, null, null)
+                                    } else if (uri.authority != "app.allbooks.fileprovider") {
+                                        DocumentsContract.deleteDocument(appContext.contentResolver, uri)
+                                    }
+                                } catch (ignored: Exception) {
                                 }
-                            } catch (ignored: Exception) {
                             }
+                            cancelSafNotification(appContext, item.id)
+                            status = DownloadManager.STATUS_FAILED
                         }
-                        cancelSafNotification(appContext, item.id)
-                        status = DownloadManager.STATUS_FAILED
+                        val meta = readMetaRaw(appContext, item.id)
+                        rows += DownloadEntity(
+                            id = item.id,
+                            title = item.title,
+                            fileName = item.fileName,
+                            status = status,
+                            downloaded = item.downloaded,
+                            total = item.total,
+                            safDocUri = item.safDocUri,
+                            error = item.error,
+                            url = meta?.getOrNull(0) ?: "",
+                            folder = meta?.getOrNull(3) ?: "",
+                            user = meta?.getOrNull(4) ?: "",
+                            passEncrypted = meta?.getOrNull(5) ?: "",
+                            kind = meta?.getOrNull(6) ?: "saf"
+                        )
                     }
-                    val meta = readMetaRaw(appContext, item.id)
-                    rows += DownloadEntity(
-                        id = item.id,
-                        title = item.title,
-                        fileName = item.fileName,
-                        status = status,
-                        downloaded = item.downloaded,
-                        total = item.total,
-                        safDocUri = item.safDocUri,
-                        error = item.error,
-                        url = meta?.getOrNull(0) ?: "",
-                        folder = meta?.getOrNull(3) ?: "",
-                        user = meta?.getOrNull(4) ?: "",
-                        passEncrypted = meta?.getOrNull(5) ?: "",
-                        kind = meta?.getOrNull(6) ?: "saf"
-                    )
+                    // DM-задачі: тільки метадані для повтору; живий статус
+                    // і прогрес далі беруться з DownloadManager.
+                    for (id in trackedIds(appContext)) {
+                        val meta = readMetaRaw(appContext, id) ?: continue
+                        rows += DownloadEntity(
+                            id = id,
+                            title = meta.getOrNull(1) ?: "",
+                            fileName = meta.getOrNull(2) ?: "",
+                            url = meta.getOrNull(0) ?: "",
+                            folder = meta.getOrNull(3) ?: "",
+                            user = meta.getOrNull(4) ?: "",
+                            passEncrypted = meta.getOrNull(5) ?: "",
+                            kind = meta.getOrNull(6) ?: "dm"
+                        )
+                    }
+                    if (rows.isNotEmpty()) dao.insertAll(rows)
+                    AppLog.d("Room migration: ${rows.size} rows")
+                    flags.edit().putBoolean("downloads_prefs_to_room", true).apply()
                 }
-                // DM-задачі: тільки метадані для повтору; живий статус
-                // і прогрес далі беруться з DownloadManager.
-                for (id in trackedIds(appContext)) {
-                    trackedDmIds.add(id)
-                    val meta = readMetaRaw(appContext, id) ?: continue
-                    rows += DownloadEntity(
-                        id = id,
-                        title = meta.getOrNull(1) ?: "",
-                        fileName = meta.getOrNull(2) ?: "",
-                        url = meta.getOrNull(0) ?: "",
-                        folder = meta.getOrNull(3) ?: "",
-                        user = meta.getOrNull(4) ?: "",
-                        passEncrypted = meta.getOrNull(5) ?: "",
-                        kind = meta.getOrNull(6) ?: "dm"
-                    )
+
+                // 3. Завислі ручні завантаження з Room: у FAILED, недокачаний
+                // файл видалити. Живі (activeIds) пропустити, тому безпечно
+                // викликати при кожному onCreate (звіт №4, №2).
+                val stale = dao.observeAll().first().filter {
+                    it.kind != "dm" &&
+                        (it.status == DownloadManager.STATUS_RUNNING ||
+                            it.status == DownloadManager.STATUS_PENDING) &&
+                        it.id !in activeIds
                 }
-                if (rows.isNotEmpty()) dao.insertAll(rows)
-                AppLog.d("Room migration: ${rows.size} rows")
+                for (row in stale) {
+                    if (row.safDocUri.isNotBlank()) {
+                        try {
+                            val uri = Uri.parse(row.safDocUri)
+                            if (uri.authority == "media") {
+                                appContext.contentResolver.delete(uri, null, null)
+                            } else if (uri.authority != "app.allbooks.fileprovider") {
+                                DocumentsContract.deleteDocument(appContext.contentResolver, uri)
+                            }
+                        } catch (ignored: Exception) {
+                        }
+                    }
+                    cancelSafNotification(appContext, row.id)
+                    dao.insertAll(listOf(row.copy(status = DownloadManager.STATUS_FAILED)))
+                }
             } catch (e: Exception) {
                 AppLog.d("Room migration failed: ${e.message}")
             }
