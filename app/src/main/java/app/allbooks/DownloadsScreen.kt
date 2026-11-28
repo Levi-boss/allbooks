@@ -21,6 +21,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,15 +37,20 @@ import kotlinx.coroutines.delay
 @Composable
 fun DownloadsScreen(s: AppStrings, onBack: () -> Unit) {
     val context = LocalContext.current
-    var items by remember { mutableStateOf(Downloads.list(context, s)) }
+    // Ручні завантаження — живий потік з Room; DM-задачі — живий статус
+    // з DownloadManager, оновлюється раз на 2 с для прогресу.
+    val safFlow = remember { Downloads.observeSafItems(context) }
+    val safItems by safFlow.collectAsState(initial = emptyList())
+    var dmItems by remember { mutableStateOf(Downloads.listDmItems(context, s)) }
 
-    // Оновлення прогресу, поки екран відкритий
     LaunchedEffect(Unit) {
         while (true) {
             delay(2000)
-            items = Downloads.list(context, s)
+            dmItems = Downloads.listDmItems(context, s)
         }
     }
+
+    val items = (safItems + dmItems).sortedByDescending { it.id }
 
     Scaffold(
         topBar = {
@@ -54,7 +60,7 @@ fun DownloadsScreen(s: AppStrings, onBack: () -> Unit) {
                     TextButton(onClick = onBack) { Text(s.back) }
                 },
                 actions = {
-                    TextButton(onClick = { items = Downloads.list(context, s) }) { Text(s.refresh) }
+                    TextButton(onClick = { dmItems = Downloads.listDmItems(context, s) }) { Text(s.refresh) }
                 }
             )
         }
@@ -131,18 +137,15 @@ fun DownloadsScreen(s: AppStrings, onBack: () -> Unit) {
                             if (item.isFailed && item.canRetry) {
                                 Button(onClick = {
                                     Downloads.retry(context, item.id, s)
-                                    items = Downloads.list(context, s)
                                 }) { Text(s.retry) }
                             }
                             if (item.isActive) {
                                 OutlinedButton(onClick = {
                                     Downloads.remove(context, item.id)
-                                    items = Downloads.list(context, s)
                                 }) { Text(s.cancelDownload) }
                             } else {
                                 OutlinedButton(onClick = {
                                     Downloads.remove(context, item.id)
-                                    items = Downloads.list(context, s)
                                 }) { Text(s.removeFromList) }
                             }
                         }
