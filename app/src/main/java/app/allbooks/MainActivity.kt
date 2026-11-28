@@ -140,11 +140,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppLog.d("BookMriya start")
-        // Завислі ручні завантаження (процес загинув) — у FAILED, щоб їх
-        // можна було повторити зі списку.
-        Downloads.failStale(this)
         // Одноразова міграція старих prefs завантажень у Room
-        // (інфраструктура; екран поки читає prefs).
+        // (завислі — у FAILED) + запуск кеша рядків Room.
         Downloads.migrateToRoomIfNeeded(this)
         ThemeChoice.set(SettingsStore.load(this).theme)
         ThemeChoice.setAmoledMode(SettingsStore.load(this).amoled)
