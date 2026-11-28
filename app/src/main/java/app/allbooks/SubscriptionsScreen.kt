@@ -8,10 +8,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -31,8 +37,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.allbooks.net.Net
 import app.allbooks.net.NetSettings
-import app.allbooks.opds.OpdsParser
-import java.io.ByteArrayInputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -42,6 +46,21 @@ import kotlinx.coroutines.withContext
 
 private fun formatTime(millis: Long): String =
     if (millis <= 0) "" else SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(Date(millis))
+
+@Composable
+private fun FormatOption(label: String, selected: Boolean, onClick: () -> Unit) {
+    if (selected) {
+        Button(
+            onClick = onClick,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+        ) { Text(label) }
+    } else {
+        OutlinedButton(
+            onClick = onClick,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+        ) { Text(label) }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,42 +74,28 @@ fun SubscriptionsScreen(
     val scope = rememberCoroutineScope()
     var subs by remember { mutableStateOf(SubscriptionsStore.load(context)) }
     var checking by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<Subscription?>(null) }
 
     suspend fun checkAll() {
         if (checking) return
         checking = true
         try {
             val client = Net.buildClient(settings)
-            val updated = withContext(Dispatchers.IO) {
+            val results = withContext(Dispatchers.IO) {
                 subs.map { sub ->
                     try {
-                        val r = Net.fetchFirst(
-                            client, listOf(sub.url),
-                            sub.user.ifBlank { null }, sub.pass.ifBlank { null }
-                        )
-                        val feed = OpdsParser.parse(ByteArrayInputStream(r.bytes), r.url)
-                        val ids = feed.entries.map { it.id }.toSet()
-                        // Нові id накопичуємо (та сама логіка, що й у SubCheck):
-                        // інакше мітка «НОВЕ» зникала вже після наступної
-                        // перевірки, навіть якщо книгу не бачили. Перша
-                        // перевірка лише запам'ятовує базу, без «нових».
-                        val newIds = if (sub.knownIds.isEmpty()) {
-                            sub.newIds intersect ids
-                        } else {
-                            (sub.newIds + (ids - sub.knownIds)) intersect ids
-                        }
-                        sub.copy(
-                            knownIds = ids,
-                            newIds = newIds,
-                            lastCheck = System.currentTimeMillis()
-                        )
+                        SubCheck.checkOne(client, sub)
                     } catch (e: Exception) {
-                        sub
+                        sub to emptyList()
                     }
                 }
             }
+            val updated = results.map { it.first }
             subs = updated
             SubscriptionsStore.save(context, updated)
+            results.forEach { (sub, fresh) ->
+                SubCheck.autoDownloadFresh(context, settings, s, sub, fresh)
+            }
         } finally {
             checking = false
         }
@@ -160,7 +165,19 @@ fun SubscriptionsScreen(
                                     color = MaterialTheme.colorScheme.primary
                                 )
                             }
+                            val filterSummary = listOfNotNull(
+                                sub.includeKeywords.ifBlank { null },
+                                sub.preferredFormat,
+                                if (sub.autoDownload) "↓" else null
+                            ).joinToString(" · ")
+                            if (filterSummary.isNotEmpty()) {
+                                Text(
+                                    filterSummary,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
                         }
+                        TextButton(onClick = { editing = sub }) { Text(s.edit) }
                         TextButton(onClick = {
                             val rest = subs.filterNot { it.url == sub.url }
                             subs = rest
@@ -169,6 +186,63 @@ fun SubscriptionsScreen(
                     }
                 }
             }
+        }
+        editing?.let { sub ->
+            var keywords by remember(sub.url) { mutableStateOf(sub.includeKeywords) }
+            var format by remember(sub.url) { mutableStateOf(sub.preferredFormat) }
+            var auto by remember(sub.url) { mutableStateOf(sub.autoDownload) }
+            AlertDialog(
+                onDismissRequest = { editing = null },
+                title = { Text(s.subFilterTitle) },
+                text = {
+                    Column {
+                        OutlinedTextField(
+                            value = keywords,
+                            onValueChange = { keywords = it },
+                            label = { Text(s.subKeywords) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text(s.subFormat, style = MaterialTheme.typography.titleSmall)
+                        Spacer(Modifier.height(4.dp))
+                        Row {
+                            FormatOption(s.subFormatAny, format == null) { format = null }
+                            Spacer(Modifier.width(8.dp))
+                            FormatOption("fb2", format == "fb2") { format = "fb2" }
+                            Spacer(Modifier.width(8.dp))
+                            FormatOption("epub", format == "epub") { format = "epub" }
+                            Spacer(Modifier.width(8.dp))
+                            FormatOption("txt", format == "txt") { format = "txt" }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.clickable { auto = !auto }
+                        ) {
+                            Checkbox(checked = auto, onCheckedChange = { auto = it })
+                            Text(s.subAutoDownload)
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val updated = subs.map {
+                            if (it.url == sub.url) it.copy(
+                                includeKeywords = keywords.trim(),
+                                preferredFormat = format,
+                                autoDownload = auto
+                            ) else it
+                        }
+                        subs = updated
+                        SubscriptionsStore.save(context, updated)
+                        editing = null
+                    }) { Text(s.save) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { editing = null }) { Text(s.cancel) }
+                }
+            )
         }
     }
 }
