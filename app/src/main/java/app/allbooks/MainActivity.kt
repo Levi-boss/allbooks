@@ -73,9 +73,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -1305,7 +1307,7 @@ private fun CatalogRow(
 /** Кольорова плашка формату, як у Library: FB2 — червона, HTML — синя і т.д. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FormatChip(format: String, downloaded: Boolean = false, onClick: () -> Unit) {
+fun FormatChip(format: String, downloaded: Boolean = false, onClick: () -> Unit) {
     val color = if (downloaded) Color(0xFF9E9E9E) else when (format.uppercase()) {
         "FB2" -> Color(0xFFE53935)
         "HTML" -> Color(0xFF1E88E5)
