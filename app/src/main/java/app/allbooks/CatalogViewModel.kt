@@ -1,6 +1,7 @@
 package app.allbooks
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.allbooks.net.Net
@@ -209,6 +210,13 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         return credsFor(cat)
     }
 
+    /** Хост каталогу сторінки вибраної книги: логін/пароль можна
+     *  віддавати тільки йому — посилання з фіда може вести на чужий хост. */
+    fun detailAuthHost(): String? {
+        val cat = _selectedBookCatalog.value ?: _currentCatalog.value ?: return null
+        return Uri.parse(cat.urls.firstOrNull().orEmpty()).host
+    }
+
     fun openCatalog(c: Catalog) {
         _currentCatalog.value = c
         push(NavEntry(c.urls, c, nextNavId++))
@@ -290,7 +298,8 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         folder: String,
         settings: NetSettings,
         safFolderUri: String,
-        s: AppStrings
+        s: AppStrings,
+        authHost: String? = null
     ) {
         if (_batchState.value.running) return
         val runId = System.currentTimeMillis()
@@ -310,7 +319,8 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                     val ok = withContext(Dispatchers.IO) {
                         Downloads.start(
                             context, entry, link, s, user, pass,
-                            folder, settings, safFolderUri, quiet = true
+                            folder, settings, safFolderUri, quiet = true,
+                            authHost = authHost
                         )
                     }
                     if (ok) queued++ else failed++
