@@ -73,8 +73,8 @@ class BookLogicTest {
 
     @Test
     fun formatSize_kilobytesAndEmpty() {
-        assertEquals("", MyBooks.formatSize(0, Strings.uk))
-        assertEquals("2 КБ", MyBooks.formatSize(2048, Strings.uk))
-        assertEquals("0 КБ", MyBooks.formatSize(512, Strings.uk))
+        assertEquals("", MyBooks.formatSize(0, AppLanguages.uk))
+        assertEquals("2 КБ", MyBooks.formatSize(2048, AppLanguages.uk))
+        assertEquals("0 КБ", MyBooks.formatSize(512, AppLanguages.uk))
     }
 }
