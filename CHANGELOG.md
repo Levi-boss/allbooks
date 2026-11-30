@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0 — 2026-11-30
+
+- Downloads are now stored in Room (was: SharedPreferences): the list survives restarts, interrupted downloads show as Error on next launch, deleted downloads don't come back
+- Subscriptions: keyword filters, preferred format (fb2/epub/txt), auto-download of fresh books (max 5 per check, Wi-Fi only)
+- Reader: FB2 footnotes — tappable markers open the note in a bottom sheet; E-Ink mode (white background, black text)
+- Subscriptions: known book ids accumulate (an incomplete server reply no longer marks books as new again); notifications only about books found in this run; login/password are sent only to the catalog's own host
+- Scheduler no longer resets its daily window on every app launch; turning off new-book notifications no longer stops the check, NEW badges and auto-download
+- Code: MainActivity split into separate files (1791 → 1020 lines)
+
 ## 0.2.0 — 2026-11-28
 
 - HTTP cleartext allowed for all hosts (was: only flibusta.is)
@@ -20,4 +29,4 @@
 - Material You themes, Ukrainian / English / Russian UI, AppLog with Share logs
 - HTTP cleartext allowed only for flibusta.is; catalog passwords encrypted (SecretBox)
 
-Not yet: batch download of a series/folder, Room storage, EPUB pagination, sync.
+Not yet: EPUB pagination, sync.
