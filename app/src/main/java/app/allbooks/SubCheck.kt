@@ -49,7 +49,10 @@ object SubCheck {
         if (links.isEmpty()) return null
         val fmt = preferredFormat?.trim()?.lowercase().orEmpty()
         if (fmt.isNotEmpty()) {
-            val ranked = links.filter { it.type.lowercase().contains(fmt) }
+            val ranked = links.filter {
+                val type = it.type.lowercase()
+                type.contains(fmt) || (fmt == "txt" && type.contains("text/plain"))
+            }
             if (ranked.isNotEmpty()) return Downloads.preferredLink(entry.copy(links = ranked))
         }
         return Downloads.preferredLink(entry)
