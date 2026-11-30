@@ -169,6 +169,11 @@ class BookLogicTest {
             "Все книги серии Дозоры"
         )
         assertEquals("Дозоры", entryWith(seq).seriesName)
+        val seqEn = Link(
+            "http://x/sequencebooks/5", "subsection", "application/atom+xml",
+            "All books of the series Dune"
+        )
+        assertEquals("Dune", entryWith(seqEn).seriesName)
     }
 
     @Test
