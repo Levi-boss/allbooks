@@ -42,7 +42,7 @@ data class Entry(
         val t = seriesLink?.title ?: return null
         val quoted = t.substringAfter('"', "").substringBefore('"', "")
         if (quoted.isNotBlank()) return quoted
-        return t.substringAfter("серии", "").substringAfter("series", "")
+        return t.substringAfter("серии", t).let { it.substringAfter("series", it) }
             .trim().trim('"', '«', '»').ifBlank { null }
     }
     /** Номер книги в серії, якщо є в описі («Серия: … #1»). */
