@@ -825,7 +825,12 @@ object Downloads {
                 val downloaded = if (downloadedCol >= 0) it.getLong(downloadedCol) else 0L
                 val total = if (totalCol >= 0) it.getLong(totalCol) else -1L
                 val uri = if (uriCol >= 0) it.getString(uriCol) ?: "" else ""
-                val fileName = uri.substringAfterLast('/').ifBlank { title }
+                // COLUMN_LOCAL_URI — це Uri.fromFile: пробіли й кирилиця
+                // в %XX-кодуванні. Ім'я беремо з рядка Room (чисте),
+                // інакше — декодований сегмент адреси.
+                val fileName = cachedRows.find { it.id == id }?.fileName?.ifBlank { null }
+                    ?: Uri.parse(uri).lastPathSegment?.ifBlank { null }
+                    ?: uri.substringAfterLast('/').ifBlank { title }
                 out.add(DownloadItem(id, title, fileName, status, downloaded, total, cachedRows.find { it.id == id }?.hasMeta ?: false))
             }
         }
