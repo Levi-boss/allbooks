@@ -27,7 +27,9 @@ class SubCheckJobService : JobService() {
 
     companion object {
         // Найдовше чекати автозавантаження після перевірки.
-        private const val MAX_WAIT_MS = 10 * 60 * 1000L
+        // 10 хв не вистачало: при багатьох книгах або повільному
+        // інтернеті частина книг не встигала завантажитися.
+        private const val MAX_WAIT_MS = 60 * 60 * 1000L
     }
 
     override fun onStartJob(params: JobParameters): Boolean {
