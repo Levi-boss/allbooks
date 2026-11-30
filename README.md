@@ -49,6 +49,10 @@ OPDS-клієнт для Android: каталоги електронних кни
 |:---:|:---:|
 | ![Налаштування](docs/screenshots/05-settings.jpg) | ![unglue.it](docs/screenshots/06-unglue.jpg) |
 
+| Список книг | Сітка обкладинок |
+|:---:|:---:|
+| ![Список](docs/screenshots/feed-list.jpg) | ![Сітка](docs/screenshots/feed-grid.jpg) |
+
 ### Вимоги
 
 - Android 7.0+ (API 24)
@@ -181,6 +185,10 @@ Supports Flibusta, CoolLib, unglue.it, and custom OPDS catalogs (optional login/
 |:---:|:---:|
 | ![Settings](docs/screenshots/05-settings.jpg) | ![unglue.it](docs/screenshots/06-unglue.jpg) |
 
+| Book list | Cover grid |
+|:---:|:---:|
+| ![List](docs/screenshots/feed-list.jpg) | ![Grid](docs/screenshots/feed-grid.jpg) |
+
 ### Requirements
 
 - Android 7.0+ (API 24)
@@ -312,6 +320,10 @@ OPDS-клиент для Android: каталоги электронных кни
 | Настройки | unglue.it |
 |:---:|:---:|
 | ![Настройки](docs/screenshots/05-settings.jpg) | ![unglue.it](docs/screenshots/06-unglue.jpg) |
+
+| Список книг | Сетка обложек |
+|:---:|:---:|
+| ![Список](docs/screenshots/feed-list.jpg) | ![Сетка](docs/screenshots/feed-grid.jpg) |
 
 ### Требования
 
