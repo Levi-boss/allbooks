@@ -74,12 +74,12 @@ fun MyBooksScreen(
         // і старіший перезаписує свіжіший.
         loadJob?.cancel()
         enrichJob?.cancel()
-        loadJob = scope.launch {
+        val job = scope.launch {
             try {
                 loading = true
                 val loaded = withContext(Dispatchers.IO) { MyBooks.list(context, settings, s) }
                 books = loaded
-                loading = false
+                if (loadJob == job) loading = false
                 // Метадані — у фоні, по мірі готовності: список уже на екрані
                 // з іменами файлів, назви й автори підставляються потім.
                 enrichJob = scope.launch {
@@ -96,9 +96,13 @@ fun MyBooksScreen(
                     }
                 }
             } finally {
-                loading = false
+                // Скасоване старе завдання не повинно гасити індикатор
+                // нового: його finally спрацьовує вже після loading = true
+                // нового завдання, і список з'являвся без індикатора.
+                if (loadJob == job) loading = false
             }
         }
+        loadJob = job
     }
 
     LaunchedEffect(Unit) { reload() }
