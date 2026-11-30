@@ -100,7 +100,9 @@ fun MyBooksScreen(
     var openCandidates by remember { mutableStateOf<List<MyBooks.ReaderApp>>(emptyList()) }
 
     fun onOpen(book: MyBook) {
-        if (MyBooks.preferBuiltIn(context)) {
+        // Вбудована читалка — тільки для форматів, які вона вміє
+        // (FB2/EPUB/TXT); PDF, DJVU, MOBI — у зовнішню програму.
+        if (MyBooks.preferBuiltIn(context) && Reader.supports(book.fileName)) {
             onRead(book)
             return
         }

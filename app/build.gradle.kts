@@ -78,4 +78,6 @@ dependencies {
     ksp("androidx.room:room-compiler:2.6.1")
 
     testImplementation("junit:junit:4.13.2")
+    // XmlPullParser для unit-тестів парсерів читалки (на JVM android.util.Xml нема).
+    testImplementation("net.sf.kxml:kxml2:2.3.0")
 }

@@ -61,9 +61,13 @@ class BookLogicTest {
             Link("http://x/1.fb2", acq, "application/fb2+xml", "FB2")
         )
         val link = entry.links[0]
-        assertEquals("Test Book.fb2", Reader.expectedFileName(entry, link))
-        assertEquals("A B C D.fb2", Reader.expectedFileName(entry.copy(title = "A/B:C*D"), link))
-        assertEquals("book.fb2", Reader.expectedFileName(entry.copy(title = ""), link))
+        // Автор у імені (баг №12): різні книги з однаковою назвою — різні файли.
+        assertEquals("Test Book - Автор.fb2", Reader.expectedFileName(entry, link))
+        assertEquals("A B C D - Автор.fb2", Reader.expectedFileName(entry.copy(title = "A/B:C*D"), link))
+        assertEquals("book - Автор.fb2", Reader.expectedFileName(entry.copy(title = ""), link))
+        val noAuthor = entry.copy(authors = emptyList())
+        assertEquals("Test Book.fb2", Reader.expectedFileName(noAuthor, link))
+        assertEquals("book.fb2", Reader.expectedFileName(noAuthor.copy(title = ""), link))
     }
 
     @Test
@@ -71,7 +75,7 @@ class BookLogicTest {
         val entry = entryWith(
             Link("http://x/1.fb2.zip", acq, "application/fb2+zip", "FB2.ZIP")
         )
-        assertEquals("Test Book.fb2.zip", Reader.expectedFileName(entry, entry.links[0]))
+        assertEquals("Test Book - Автор.fb2.zip", Reader.expectedFileName(entry, entry.links[0]))
     }
 
     @Test

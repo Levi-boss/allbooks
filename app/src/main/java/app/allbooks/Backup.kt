@@ -272,7 +272,7 @@ object Backup {
                 while (keys.hasNext()) {
                     val k = keys.next()
                     val v = p.optString(k, "")
-                    if (k.startsWith("pos_") && v.isNotBlank()) {
+                    if (isReaderPositionKey(k) && v.isNotBlank()) {
                         pos[k] = v
                         positions++
                     }
@@ -314,6 +314,11 @@ object Backup {
 
         return ImportResult(addedCatalogs, addedSubs, addedFavs, positions, bookmarks)
     }
+
+    /** Ключі позицій читалки в копії: прокрутка (pos_) і сторінки (page_).
+     *  Експорт пише обидва — імпорт мусить приймати обидва. */
+    internal fun isReaderPositionKey(k: String): Boolean =
+        k.startsWith("pos_") || k.startsWith("page_")
 
     private fun JSONObject.optStringSet(key: String): Set<String> {
         val out = mutableSetOf<String>()

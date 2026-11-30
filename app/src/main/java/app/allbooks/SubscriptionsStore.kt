@@ -36,8 +36,8 @@ object SubscriptionsStore {
                 type = parts[0],
                 name = parts[1],
                 url = parts[2],
-                knownIds = parts.getOrNull(3)?.split(',')?.filter { it.isNotBlank() }?.toSet() ?: emptySet(),
-                newIds = parts.getOrNull(4)?.split(',')?.filter { it.isNotBlank() }?.toSet() ?: emptySet(),
+                knownIds = decodeIds(parts.getOrNull(3)),
+                newIds = decodeIds(parts.getOrNull(4)),
                 lastCheck = parts.getOrNull(5)?.toLongOrNull() ?: 0L,
                 user = parts.getOrNull(6) ?: "",
                 // Пароль зберігається зашифрованим (SecretBox); старі
@@ -49,15 +49,33 @@ object SubscriptionsStore {
                 authHost = parts.getOrNull(11) ?: ""
             )
         }
+            // Дубль адреси (два швидкі «+») ламає список (LazyColumn key = url).
+            .distinctBy { it.url }
     }
+
+    // Id записів через кому, кожен у %-кодуванні коми, «|», «%» і переносу:
+    // Atom tag-URI («tag:site.org,2008:book:1») містять кому, і без цього
+    // id розпадався на шматки — книга щоразу вважалася новою.
+    // Старі записи без % читаються як є.
+    internal fun encodeIds(ids: Set<String>): String =
+        ids.joinToString(",") {
+            it.replace("%", "%25").replace(",", "%2C").replace("|", "%7C")
+                .replace("\n", "%0A").replace("\r", "%0D")
+        }
+
+    internal fun decodeIds(raw: String?): Set<String> =
+        raw.orEmpty().split(',').filter { it.isNotBlank() }.map {
+            it.replace("%2C", ",").replace("%7C", "|").replace("%0A", "\n")
+                .replace("%0D", "\r").replace("%25", "%")
+        }.toSet()
 
     fun save(c: Context, list: List<Subscription>) {
         val clean = { s: String -> s.replace("|", " ").replace("\n", " ").trim() }
         val raw = list.joinToString("\n") {
             listOf(
                 it.type, clean(it.name), clean(it.url),
-                it.knownIds.joinToString(","),
-                it.newIds.joinToString(","),
+                encodeIds(it.knownIds),
+                encodeIds(it.newIds),
                 it.lastCheck.toString(),
                 clean(it.user), SecretBox.encrypt(it.pass),
                 clean(it.includeKeywords), it.preferredFormat ?: "",

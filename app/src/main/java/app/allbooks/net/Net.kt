@@ -107,14 +107,7 @@ object Net {
             )
             if (s.proxyUser.isNotBlank()) {
                 if (s.proxyMode == ProxyMode.HTTP) {
-                    builder.proxyAuthenticator(Authenticator { _, response ->
-                        response.request.newBuilder()
-                            .header(
-                                "Proxy-Authorization",
-                                Credentials.basic(s.proxyUser, s.proxyPass)
-                            )
-                            .build()
-                    })
+                    builder.proxyAuthenticator(proxyAuthenticator(s.proxyUser, s.proxyPass))
                 } else {
                     SocksAuth.user = s.proxyUser
                     SocksAuth.pass = s.proxyPass
@@ -142,6 +135,29 @@ object Net {
         return builder.build()
     }
 
+    /** Чи можна віддати логін/пароль каталогу на цю адресу: тільки його
+     *  власному хосту (без урахування регістру). authHost null — нікому. */
+    fun sendsAuthTo(url: String, authHost: String?): Boolean {
+        if (authHost.isNullOrBlank()) return false
+        val host = url.toHttpUrlOrNull()?.host ?: return false
+        return host.equals(authHost, ignoreCase = true)
+    }
+
+    /** Авторизація HTTP-проксі: заголовок додаємо один раз. Якщо проксі
+     *  відповів 407 на запит, де Proxy-Authorization уже був, — пароль
+     *  неправильний: повертаємо null (OkHttp віддасть 407), а не той самий
+     *  заголовок знову (інакше — «Too many follow-up requests»). */
+    fun proxyAuthenticator(user: String, pass: String): Authenticator =
+        Authenticator { _, response ->
+            if (response.request.header("Proxy-Authorization") != null) {
+                null
+            } else {
+                response.request.newBuilder()
+                    .header("Proxy-Authorization", Credentials.basic(user, pass))
+                    .build()
+            }
+        }
+
     /** Пробує по черзі основну адресу та дзеркала, повертає першу успішну відповідь.
      *  Логін/пароль — тільки на authHost: посилання з фіда може вести на чужий
      *  хост, а OkHttp знімає Authorization лише при перенаправленні, не на
@@ -159,9 +175,7 @@ object Net {
                 val reqBuilder = Request.Builder()
                     .url(u)
                     .header("User-Agent", "BookMriya/2.0 (Android)")
-                if (!user.isNullOrBlank() && authHost != null &&
-                    u.toHttpUrlOrNull()?.host == authHost
-                ) {
+                if (!user.isNullOrBlank() && sendsAuthTo(u, authHost)) {
                     reqBuilder.header("Authorization", Credentials.basic(user, pass ?: ""))
                 }
                 val req = reqBuilder.build()
