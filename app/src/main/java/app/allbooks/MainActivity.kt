@@ -80,7 +80,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.allbooks.net.Net
-import app.allbooks.net.ProxyMode
 import app.allbooks.opds.Author
 import app.allbooks.opds.Entry
 import app.allbooks.opds.Feed
@@ -398,7 +397,7 @@ fun CatalogScreen() {
             s = s,
             catalogName = currentCatalog!!.name,
             isHttp = httpPasswordWarning(
-                currentCatalog!!.urls.firstOrNull() ?: "", settings.proxyMode
+                currentCatalog!!.urls.firstOrNull() ?: ""
             ),
             initialUser = authUser ?: "",
             initialPass = authPass ?: "",
@@ -816,24 +815,28 @@ fun CatalogScreen() {
                 f != null -> Column(Modifier.fillMaxSize()) {
                     // Позиція прокрутки тримається за кроком стека:
                     // «Назад» з книги або з розділу повертає туди, де був.
-                    val (savedIndex, savedOffset) = vm.feedScroll(uiState.navId)
-                    val listState = remember(uiState.navId) {
+                    // navId — у локальну змінну: uiState в onDispose читався
+                    // б уже новим (делегована властивість), і позиція старої
+                    // сторінки зберігалася під id наступної.
+                    val navId = uiState.navId
+                    val (savedIndex, savedOffset) = vm.feedScroll(navId)
+                    val listState = remember(navId) {
                         LazyListState(savedIndex, savedOffset)
                     }
-                    val gridState = remember(uiState.navId) {
+                    val gridState = remember(navId) {
                         LazyGridState(savedIndex, savedOffset)
                     }
-                    DisposableEffect(uiState.navId) {
+                    DisposableEffect(navId) {
                         onDispose {
                             if (settings.feedGrid) {
                                 vm.saveFeedScroll(
-                                    uiState.navId,
+                                    navId,
                                     gridState.firstVisibleItemIndex,
                                     gridState.firstVisibleItemScrollOffset
                                 )
                             } else {
                                 vm.saveFeedScroll(
-                                    uiState.navId,
+                                    navId,
                                     listState.firstVisibleItemIndex,
                                     listState.firstVisibleItemScrollOffset
                                 )
@@ -932,11 +935,11 @@ private fun markNotifAsked(c: Context) {
         .putBoolean(KEY_NOTIF_ASKED, true).apply()
 }
 
-// Пароль піде незашифрованим: адреса http, хост публічний, проксі
-// вимкнено. Домашні сервери (локальна мережа, .local) і Tor (.onion)
-// не чіпаємо; фільтр, що блокує локальні IP, не додаємо.
-fun httpPasswordWarning(url: String, proxyMode: ProxyMode): Boolean {
-    if (proxyMode != ProxyMode.NONE) return false
+// Пароль піде незашифрованим: адреса http, хост публічний. Проксі
+// попередження не скасовує: пароль іде відкритим текстом і до проксі,
+// і далі до сайту. Домашні сервери (локальна мережа, .local) і Tor
+// (.onion) не чіпаємо; фільтр, що блокує локальні IP, не додаємо.
+fun httpPasswordWarning(url: String): Boolean {
     val u = try {
         java.net.URL(url)
     } catch (e: Exception) {
