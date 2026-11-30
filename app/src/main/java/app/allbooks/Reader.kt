@@ -182,7 +182,7 @@ internal fun paginate(
         when (block) {
             is Block.Heading -> {
                 if (block.text.isBlank()) continue
-                val h = measurer.measure(block.text, headingStyle, constraints)
+                val h = measurer.measure(block.text, headingStyle, constraints = constraints)
                     .size.height + headingTopPx + headingBottomPx
                 if (cur.isNotEmpty() && curH + h > textHeightPx) flush()
                 cur.add(PagePiece(bi, 0, block.text.length))
@@ -190,7 +190,7 @@ internal fun paginate(
             }
             is Block.Para -> {
                 if (block.text.isBlank()) continue
-                val layout = measurer.measure(block.text, paraStyle, constraints)
+                val layout = measurer.measure(block.text, paraStyle, constraints = constraints)
                 var line = 0
                 var pieceStart = 0
                 var pieceStartLine = 0
@@ -1400,8 +1400,12 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
                 ) {
                     itemsIndexed(items, key = { index, _ -> index }) { _, block ->
+                        val len = when (block) {
+                            is Block.Heading -> block.text.length
+                            is Block.Para -> block.text.length
+                        }
                         BlockContent(
-                            block, 0, block.text.length,
+                            block, 0, len,
                             fontSize, textColor, headingColor, eink, notes
                         ) { label, text -> footnote = label to text }
                     }
