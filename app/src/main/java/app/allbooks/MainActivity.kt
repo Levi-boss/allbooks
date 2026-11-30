@@ -380,7 +380,6 @@ fun CatalogScreen() {
         CatalogDialog(
             s = s,
             initial = editingCatalog,
-            proxyMode = settings.proxyMode,
             onDismiss = { showAdd = false; editingCatalog = null },
             onSave = { name, url, user, pass ->
                 if (vm.saveCustomCatalog(name, url, user, pass, editingCatalog) != null) {
