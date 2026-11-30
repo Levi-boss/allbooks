@@ -118,6 +118,10 @@ object Downloads {
     // процесу він порожній, і завислі записи чесно стають FAILED.
     private val activeIds = Collections.synchronizedSet(mutableSetOf<Long>())
 
+    /** Чи є активні (OkHttp/SAF) завантаження: фонова перевірка підписок
+     *  чекає їх завершення, перш ніж сказати системі, що завдання done. */
+    fun hasActiveDownloads(): Boolean = activeIds.isNotEmpty()
+
     // Не більше трьох одночасних OkHttp/SAF-завантажень: пакетне
     // завантаження (до 30 книг) інакше б'є в один сервер ~30 з'єднаннями.
     private val downloadSlots = Semaphore(3)
