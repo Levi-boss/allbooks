@@ -53,7 +53,11 @@ object SubCheckScheduler {
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .build()
             val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
-            scheduler.schedule(job)
+            // Планування з тим самим id замінює завдання і починає
+            // відлік доби заново — не чіпати вже заплановане.
+            if (scheduler.getPendingJob(JOB_ID) == null) {
+                scheduler.schedule(job)
+            }
         } catch (e: Exception) {
             // Планування ніколи не повинно роняти запуск застосунку.
             AppLog.d("SubCheck schedule failed: ${e.message}")
