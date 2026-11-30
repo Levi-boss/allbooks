@@ -541,9 +541,12 @@ object MyBooks {
                 book.safUri != null -> {
                     ok = DocumentsContract.deleteDocument(context.contentResolver, book.safUri)
                     // Прибрати і запис завантаження цього ж файлу, щоб не лишився
-                    // «мертвий» рядок на екрані Завантаження.
+                    // «мертвий» рядок на екрані Завантаження. Шукаємо за документом,
+                    // а не за ім'ям: дві книги можуть мати однакове ім'я (SAF при
+                    // збігу створює «Назва (1).fb2»), а рядок зберігає запитане
+                    // ім'я — за ім'ям стиралися б обидва файли.
                     Downloads.list(context, s)
-                        .filter { it.safDocUri.isNotBlank() && it.fileName == book.fileName }
+                        .filter { it.safDocUri.isNotBlank() && it.safDocUri == book.safUri.toString() }
                         .forEach { Downloads.remove(context, it.id) }
                 }
             }
