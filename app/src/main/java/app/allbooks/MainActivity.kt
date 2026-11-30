@@ -123,10 +123,10 @@ class MainActivity : ComponentActivity() {
         Downloads.migrateToRoomIfNeeded(this)
         ThemeChoice.set(SettingsStore.load(this).theme)
         ThemeChoice.setAmoledMode(SettingsStore.load(this).amoled)
-        // Фонова перевірка підписок (раз на день), якщо сповіщення ввімкнено.
-        if (SettingsStore.load(this).notifyNewBooks) {
-            SubCheckScheduler.schedule(this)
-        }
+        // Фонова перевірка підписок (раз на день). Сповіщення про нові
+        // книги — окремий перемикач; вимкнені сповіщення перевірку,
+        // мітки «НОВЕ» й автозавантаження не зупиняють.
+        SubCheckScheduler.schedule(this)
         enableEdgeToEdge()
         setContent {
             val dark = themeIsDark(ThemeChoice.theme)
@@ -362,8 +362,6 @@ fun CatalogScreen() {
             onSettingsChange = {
                 settings = it
                 SettingsStore.save(context, it)
-                if (it.notifyNewBooks) SubCheckScheduler.schedule(context)
-                else SubCheckScheduler.cancel(context)
             },
             onBack = { showSettings = false }
         )
@@ -535,7 +533,8 @@ fun CatalogScreen() {
                 val (user, pass) = vm.detailCreds()
                 vm.startBatchDownload(
                     candidates, skipped, user, pass,
-                    settings.downloadFolder, settings, settings.safFolderUri, s
+                    settings.downloadFolder, settings, settings.safFolderUri, s,
+                    authHost = vm.detailAuthHost()
                 )
             }
         }
@@ -738,7 +737,7 @@ fun CatalogScreen() {
                     isFavourite = favs.any { it.entry.id == sel.id },
                     onDownload = { link ->
                         maybeAskNotifications()
-                        Downloads.start(context, sel, link, s, detailUser, detailPass, settings.downloadFolder, settings, settings.safFolderUri)
+                        Downloads.start(context, sel, link, s, detailUser, detailPass, settings.downloadFolder, settings, settings.safFolderUri, authHost = vm.detailAuthHost())
                     },
                     onRead = readBook?.let { rb -> { readingBook = rb } },
                     downloadedBooks = downloadedBooks,
