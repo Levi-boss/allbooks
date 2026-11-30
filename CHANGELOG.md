@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.4.2 — 2026-11-30
+
+- Security: catalog login/password is now sent only to the catalog's own host (feed loads, author/series pages, "Next", global search, subscription baseline); a link to a foreign host no longer receives them
+- HTTP proxy: a wrong proxy password now ends with 407 instead of looping with "Too many follow-up requests"
+- Files: downloads are named "Title - Author.fmt", so different books with the same title no longer share one file and one Read button; old "Title.fmt" files are still recognised when the author in the file metadata matches (old TXT downloads have no metadata: no Read button in the book card, they stay in My Books)
+- DownloadManager downloads: names are no longer shown percent-encoded, the same book is no longer listed twice on Android 10 and below, and Read finds the file
+- Deleting one SAF book no longer deletes same-named books ("Name (1).fb2"): the file is matched by its document URI
+- Download folder name is cleaned the same way in Settings, on first run and in My Books, so books saved under a raw name like "Книги/Фантастика" are found
+- Android 13+: download notifications check the notification permission before posting
+- Reader (paged mode): a long paragraph is split across pages (before, its bottom was unreachable); the page is no longer reset to the first one on Back or when switching mode
+- Reader (EPUB): text after a nested block (<div>Before<p>…</p>After</div>) is no longer lost; chapters without a file extension open; OPF files with the opf: prefix open; EPUB and FB2 in UTF-16 open
+- Reader: the built-in reader opens only FB2, EPUB and TXT; PDF, DJVU and MOBI go to an external app
+- Subscriptions: a double tap on "+" no longer creates a duplicate subscription or crashes; unsubscribing no longer brings back subscriptions deleted on the Subscriptions screen
+- Subscriptions: opening one uses its own login/password (before: 401 without a login dialog); book ids containing commas (Atom tag: URIs) are stored correctly, so old subscriptions may show their books as NEW once
+- Catalogs: author/series opened from global search or Favourites keeps the book's own catalog (and its password); clearing the global-search field cancels the running search
+- Backup: after an import, editing a catalog no longer wipes the imported ones; imported reader page positions (page_*) are restored
+- Book card: updates after a download finishes (Read appears, the downloaded format is marked); file lists are read off the main thread (no freeze on slow SAF providers)
+- Tests: 30 unit tests (was 15): file names, paragraph splitting, UTF-16, EPUB prefixes and no-extension chapters, subscription ids, proxy auth, credential host check
+
 ## 0.4.1 — 2026-11-30
 
 - Reader: series name now shows on the book page even when the series title has no quotes
