@@ -452,29 +452,30 @@ object Downloads {
                     flags.edit().putBoolean("downloads_prefs_to_room", true).apply()
                 }
 
-                // 3. Завислі ручні завантаження з Room: у FAILED, недокачаний
-                // файл видалити. Живі (activeIds) пропустити, тому безпечно
-                // викликати при кожному onCreate (звіт №4, №2).
-                val stale = dao.observeAll().first().filter {
-                    it.kind != "dm" &&
-                        (it.status == DownloadManager.STATUS_RUNNING ||
-                            it.status == DownloadManager.STATUS_PENDING) &&
-                        it.id !in activeIds
-                }
-                for (row in stale) {
-                    if (row.safDocUri.isNotBlank()) {
-                        try {
-                            val uri = Uri.parse(row.safDocUri)
-                            if (uri.authority == "media") {
-                                appContext.contentResolver.delete(uri, null, null)
-                            } else if (uri.authority != "app.allbooks.fileprovider") {
-                                DocumentsContract.deleteDocument(appContext.contentResolver, uri)
-                            }
-                        } catch (ignored: Exception) {
-                        }
+                enqueueDb {
+                    // 3. Завислі ручні завантаження з Room (звіт №4, №2; звіт №5, №1).
+                    // Усередині черги: усі раніше поставлені записи вже виконані.
+                    val stale = dao.observeAll().first().filter {
+                        it.kind != "dm" &&
+                            (it.status == DownloadManager.STATUS_RUNNING ||
+                                it.status == DownloadManager.STATUS_PENDING) &&
+                            it.id !in activeIds
                     }
-                    cancelSafNotification(appContext, row.id)
-                    dao.insertAll(listOf(row.copy(status = DownloadManager.STATUS_FAILED)))
+                    for (row in stale) {
+                        if (row.safDocUri.isNotBlank()) {
+                            try {
+                                val uri = Uri.parse(row.safDocUri)
+                                if (uri.authority == "media") {
+                                    appContext.contentResolver.delete(uri, null, null)
+                                } else if (uri.authority != "app.allbooks.fileprovider") {
+                                    DocumentsContract.deleteDocument(appContext.contentResolver, uri)
+                                }
+                            } catch (ignored: Exception) {
+                            }
+                        }
+                        cancelSafNotification(appContext, row.id)
+                        dao.insertAll(listOf(row.copy(status = DownloadManager.STATUS_FAILED)))
+                    }
                 }
             } catch (e: Exception) {
                 AppLog.d("Room migration failed: ${e.message}")
@@ -550,6 +551,7 @@ object Downloads {
         val appContext = context.applicationContext
         var id = System.currentTimeMillis()
         while (id in activeIds || cachedRows.any { it.id == id }) id++
+        activeIds.add(id)
         // Черга: PENDING і без сповіщення, поки семафор не пустить
         // корутину — інакше пакет з 30 книг дає 30 сповіщень одразу.
         val item = DownloadItem(
@@ -559,7 +561,6 @@ object Downloads {
         )
         upsertRow(appContext, item, url = url, folder = folder, user = user, pass = pass, kind = "okhttp")
         if (!quiet) Toast.makeText(context, "${s.downloading}: $name", Toast.LENGTH_SHORT).show()
-        activeIds.add(id)
         safScope.launch {
             try {
                 downloadSlots.withPermit {
@@ -697,6 +698,7 @@ object Downloads {
         val appContext = context.applicationContext
         var id = System.currentTimeMillis()
         while (id in activeIds || cachedRows.any { it.id == id }) id++
+        activeIds.add(id)
         // Черга: PENDING і без сповіщення, поки семафор не пустить
         // корутину — інакше пакет з 30 книг дає 30 сповіщень одразу.
         val item = DownloadItem(
@@ -706,7 +708,6 @@ object Downloads {
         )
         upsertRow(appContext, item, url = url, folder = folderUri, user = user, pass = pass, kind = "saf")
         if (!quiet) Toast.makeText(context, "${s.downloading}: $name", Toast.LENGTH_SHORT).show()
-        activeIds.add(id)
         safScope.launch {
             try {
                 downloadSlots.withPermit {
