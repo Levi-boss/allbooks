@@ -1220,10 +1220,16 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                     Text(book.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 },
                 navigationIcon = {
-                    TextButton(onClick = { savePosition(); onBack() }) { Text(s.back) }
+                    TextButton(
+                        onClick = { savePosition(); onBack() },
+                        contentPadding = PaddingValues(horizontal = 4.dp)
+                    ) { Text(s.back) }
                 },
                 actions = {
-                    TextButton(onClick = { showSheet = true }) { Text(s.tableOfContents) }
+                    TextButton(
+                        onClick = { showSheet = true },
+                        contentPadding = PaddingValues(horizontal = 4.dp)
+                    ) { Text(s.tableOfContents) }
                     if (blocks != null) {
                         TextButton(onClick = {
                             val items = blocks!!
@@ -1235,7 +1241,9 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                             }
                             ReaderStore.toggleBookmark(context, book, idx, text)
                             markList = ReaderStore.bookmarks(context, book)
-                        }) { Text(if (currentBookmarked) "★" else "☆") }
+                        },
+                            contentPadding = PaddingValues(horizontal = 4.dp)
+                        ) { Text(if (currentBookmarked) "★" else "☆") }
                     }
                     TextButton(onClick = {
                         night = !night
@@ -1244,9 +1252,12 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                             ReaderStore.saveEink(context, false)
                         }
                         ReaderStore.saveNight(context, night)
-                    }) { Text(if (night) "☀" else "☾") }
-                    // Короткий напис і тісні відступи: широка кнопка
-                    // «E-Ink ●» не влазила в панель — «Зміст» наїжджав на «Назад».
+                    },
+                        contentPadding = PaddingValues(horizontal = 4.dp)
+                    ) { Text(if (night) "☀" else "☾") }
+                    // Тісні відступи (4dp) в УСІХ кнопок панелі: за замовчуванням
+                    // (16dp) шість кнопок + «Назад» не влазять у 360dp — назва
+                    // книги стискається в нуль і «Зміст» наїжджає на «Назад».
                     TextButton(
                         onClick = {
                             eink = !eink
@@ -1261,11 +1272,15 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                     TextButton(onClick = {
                         fontSize = (fontSize - 2f).coerceAtLeast(12f)
                         ReaderStore.saveFontSize(context, fontSize)
-                    }) { Text("A−") }
+                    },
+                        contentPadding = PaddingValues(horizontal = 4.dp)
+                    ) { Text("A−") }
                     TextButton(onClick = {
                         fontSize = (fontSize + 2f).coerceAtMost(32f)
                         ReaderStore.saveFontSize(context, fontSize)
-                    }) { Text("A+") }
+                    },
+                        contentPadding = PaddingValues(horizontal = 4.dp)
+                    ) { Text("A+") }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = barColor
