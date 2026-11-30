@@ -17,6 +17,15 @@
     <!-- Сповіщення про прогрес завантаження (Android 13+ питає окремо). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Вибір зовнішньої читалки («Відкрити в…»): без <queries> на
+         Android 11+ queryIntentActivities не бачить сторонні застосунки. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="*/*" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="false"
                 android:networkSecurityConfig="@xml/network_security_config"
