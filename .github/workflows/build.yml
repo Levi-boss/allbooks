@@ -23,14 +23,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.9
-          
+
       - name: Run unit tests
         run: |
           set -o pipefail
           gradle testDebugUnitTest --stacktrace 2>&1 | tee test.log || {
             grep -A8 "What went wrong" test.log | head -14 | while IFS= read -r l; do echo "::error::$l"; done
             exit 1
-        }
+          }
       - name: Prepare signing key
         env:
           KS_B64_RAW: ${{ secrets.KEYSTORE_BASE64 }}
