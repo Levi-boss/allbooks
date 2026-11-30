@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 — 2026-11-30
+
+- Reader: paged mode — swipe, tap on screen edges or volume keys turn pages; page indicator "N / M"; position saved per page; scrolling is still the default
+- Reader top bar: tight button padding, so the book title fits and Contents no longer touches Back
+- Reader: FB2 chapter titles now appear in Contents (before, only "***" scene breaks were listed)
+- CI: unit tests run on every push and pull request (testDebugUnitTest)
+
 ## 0.3.0 — 2026-11-30
 
 - Downloads are now stored in Room (was: SharedPreferences): the list survives restarts, interrupted downloads show as Error on next launch, deleted downloads don't come back
@@ -29,4 +36,4 @@
 - Material You themes, Ukrainian / English / Russian UI, AppLog with Share logs
 - HTTP cleartext allowed only for flibusta.is; catalog passwords encrypted (SecretBox)
 
-Not yet: EPUB pagination, sync.
+Not yet: sync.
