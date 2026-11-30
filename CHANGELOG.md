@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1 — 2026-11-30
+
+- Reader: series name now shows on the book page even when the series title has no quotes
+- Subscriptions: preferred format "txt" now matches TXT links (type text/plain); before it silently fell back to fb2
+- Tests: 15 unit tests (was 6) — subscription filters, download folder name, entry metadata
+
 ## 0.4.0 — 2026-11-30
 
 - Reader: paged mode — swipe, tap on screen edges or volume keys turn pages; page indicator "N / M"; position saved per page; scrolling is still the default
