@@ -672,7 +672,7 @@ object Downloads {
             }
                 }
             } finally {
-                activeIds.remove(id)
+                enqueueDb { activeIds.remove(id) }
             }
         }
         return true
@@ -780,7 +780,7 @@ object Downloads {
             }
                 }
             } finally {
-                activeIds.remove(id)
+                enqueueDb { activeIds.remove(id) }
             }
         }
         return true
