@@ -10,15 +10,24 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.text.ClickableText
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -37,6 +46,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -47,12 +57,19 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.allbooks.net.NetSettings
@@ -75,9 +92,10 @@ import java.util.zip.ZipInputStream
 
 /**
  * Вбудована читалка: FB2, EPUB і TXT.
- * Прокрутка списком блоків (без посторінкової розбивки), розмір шрифту
- * +/-, запам'ятовування останньої позиції по книзі. Просто і надійно:
- * парсинг через XmlPullParser, без сторонніх залежностей.
+ * Два режими: прокрутка списком блоків і сторінки (розбивка вимірюванням
+ * тексту під поточний шрифт і розмір екрана). Розмір шрифту +/-, закладки,
+ * зміст, виноски, запам'ятовування останньої позиції по книзі. Просто
+ * і надійно: парсинг через XmlPullParser, без сторонніх залежностей.
  */
 
 /** Завантажена книга, яку можна читати всередині застосунку. */
@@ -107,6 +125,122 @@ sealed interface Block {
 
 /** Розібрана книга: блоки тексту + виноски (id → текст примітки). */
 data class ParsedBook(val blocks: List<Block>, val notes: Map<String, String> = emptyMap())
+
+/** Шматок блока на сторінці: індекс блока + діапазон символів. */
+data class PagePiece(val blockIndex: Int, val start: Int, val end: Int)
+
+/** Сторінка читалки: шматки блоків, що вміщуються на один екран. */
+data class Page(val pieces: List<PagePiece>)
+
+/**
+ * Розбити блоки книги на сторінки за виміряною висотою рядків.
+ * Межі сторінок — тільки між рядками; заголовок не розривається.
+ * Маркер виноски не розривається між сторінками: кінець шматка
+ * тягнеться до кінця маркера (у межах рядка; маркер коротший за рядок).
+ */
+internal fun paginate(
+    blocks: List<Block>,
+    measurer: TextMeasurer,
+    fontSizeSp: Float,
+    textWidthPx: Int,
+    textHeightPx: Float,
+    density: Density
+): List<Page> {
+    val paraStyle = TextStyle(
+        fontSize = fontSizeSp.sp,
+        lineHeight = (fontSizeSp + 8f).sp
+    )
+    val headingStyle = TextStyle(
+        fontSize = (fontSizeSp + 4f).sp,
+        lineHeight = 28.sp,
+        fontWeight = FontWeight.Bold
+    )
+    val headingTopPx = with(density) { 16.dp.toPx() }
+    val headingBottomPx = with(density) { 8.dp.toPx() }
+    val paraBottomPx = with(density) { 12.dp.toPx() }
+    val constraints = Constraints(maxWidth = textWidthPx)
+    val pages = mutableListOf<Page>()
+    var cur = mutableListOf<PagePiece>()
+    var curH = 0f
+    fun flush() {
+        if (cur.isNotEmpty()) {
+            pages.add(Page(cur.toList()))
+            cur.clear()
+            curH = 0f
+        }
+    }
+    // Кінець шматка не розриває маркер виноски (у межах рядка).
+    fun extendForNotes(block: Block.Para, end: Int, lineEnd: Int): Int {
+        var e = end
+        for (ref in block.notes) {
+            val noteEnd = ref.offset + ref.label.length
+            if (ref.offset < e && noteEnd > e) e = minOf(noteEnd, lineEnd)
+        }
+        return e
+    }
+    for ((bi, block) in blocks.withIndex()) {
+        when (block) {
+            is Block.Heading -> {
+                if (block.text.isBlank()) continue
+                val h = measurer.measure(block.text, headingStyle, constraints)
+                    .size.height + headingTopPx + headingBottomPx
+                if (cur.isNotEmpty() && curH + h > textHeightPx) flush()
+                cur.add(PagePiece(bi, 0, block.text.length))
+                curH += h
+            }
+            is Block.Para -> {
+                if (block.text.isBlank()) continue
+                val layout = measurer.measure(block.text, paraStyle, constraints)
+                var line = 0
+                var pieceStart = 0
+                var pieceStartLine = 0
+                while (line < layout.lineCount) {
+                    val lh = layout.getLineBottom(line) - layout.getLineTop(line)
+                    val isLast = line == layout.lineCount - 1
+                    val addPad = if (isLast) paraBottomPx else 0f
+                    if (curH + lh + addPad > textHeightPx && cur.isNotEmpty()) {
+                        if (line > pieceStartLine) {
+                            val end = extendForNotes(
+                                block, layout.getLineEnd(line - 1),
+                                layout.getLineEnd(line - 1)
+                            )
+                            cur.add(PagePiece(bi, pieceStart, end))
+                            pieceStart = maxOf(layout.getLineStart(line), end)
+                            pieceStartLine = line
+                        }
+                        flush()
+                    } else {
+                        curH += lh + addPad
+                        line++
+                    }
+                }
+                if (pieceStartLine < layout.lineCount && pieceStart < block.text.length) {
+                    cur.add(PagePiece(bi, pieceStart, block.text.length))
+                }
+            }
+        }
+    }
+    flush()
+    return pages
+}
+
+/** Перша сторінка, де є символ (blockIndex, charOffset); інакше —
+ *  перша сторінка з цим блоком, далі — з наступним блоком, інакше 0. */
+internal fun pageContaining(pages: List<Page>, blockIndex: Int, charOffset: Int): Int {
+    pages.forEachIndexed { pi, page ->
+        if (page.pieces.any {
+                it.blockIndex == blockIndex && charOffset in it.start until it.end
+            }
+        ) return pi
+    }
+    pages.forEachIndexed { pi, page ->
+        if (page.pieces.any { it.blockIndex == blockIndex }) return pi
+    }
+    pages.forEachIndexed { pi, page ->
+        if (page.pieces.any { it.blockIndex > blockIndex }) return pi
+    }
+    return 0
+}
 
 /** Читання потоку з лімітом (захист від zip-бомб): null, якщо більше ліміту. */
 internal fun InputStream.readBounded(limit: Int): ByteArray? {
@@ -723,11 +857,16 @@ object ReaderStore {
         marks.sortedBy { it.index }
             .joinToString("\u0001") { "${it.index}\u001F${it.snippet}" }
 
-    /** Усі позиції читання («pos_...» → «індекс:зсув») — для резервної копії. */
+    /** Усі позиції читання («pos_...» → «індекс:зсув», «page_...» → номер
+     *  сторінки) — для резервної копії. */
     fun allPositions(c: Context): Map<String, String> {
         val prefs = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         return prefs.all.mapNotNull { (k, v) ->
-            if (k.startsWith("pos_") && v is String) k to v else null
+            when {
+                k.startsWith("pos_") && v is String -> k to v
+                k.startsWith("page_") && v is Int -> k to v.toString()
+                else -> null
+            }
         }.toMap()
     }
 
@@ -751,6 +890,9 @@ object ReaderStore {
         val edit = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
         positions.forEach { (k, v) ->
             if (k.startsWith("pos_")) edit.putString(k, v)
+            else if (k.startsWith("page_")) {
+                edit.putInt(k, v.toIntOrNull() ?: 0)
+            }
         }
         bookmarks.forEach { (file, marks) ->
             edit.putString("bm_$file", serializeMarks(marks))
@@ -799,6 +941,119 @@ object ReaderStore {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean("eink", on).apply()
     }
+
+    /** Посторінковий режим читалки (замість прокрутки). */
+    fun paged(c: Context): Boolean =
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("paged", false)
+
+    fun savePaged(c: Context, on: Boolean) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean("paged", on).apply()
+    }
+
+    // Ключ номера сторінки: ім'я файлу + розмір, якщо відомий, — як у позицій.
+    private fun pageKey(book: ReaderBook): String {
+        val size = book.size.takeIf { it > 0 }
+            ?: book.file?.takeIf { it.exists() }?.length()?.takeIf { it > 0 }
+        return "page_" + book.fileName + (size?.let { "_$it" } ?: "")
+    }
+
+    /** Номер поточної сторінки книги (0 — перша). */
+    fun page(c: Context, book: ReaderBook): Int =
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(pageKey(book), 0)
+
+    fun savePage(c: Context, book: ReaderBook, page: Int) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putInt(pageKey(book), page).apply()
+    }
+}
+
+/** Один блок тексту (заголовок або абзац, цілий чи шматок [from, to)):
+ *  той самий вигляд у режимі прокрутки і на сторінці. */
+@Composable
+private fun BlockContent(
+    block: Block,
+    from: Int,
+    to: Int,
+    fontSize: Float,
+    textColor: Color,
+    headingColor: Color,
+    eink: Boolean,
+    notes: Map<String, String>,
+    onFootnote: (String, String) -> Unit
+) {
+    when (block) {
+        is Block.Heading -> Text(
+            block.text,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            fontSize = (fontSize + 4f).sp,
+            color = headingColor,
+            modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
+        )
+        is Block.Para -> {
+            val text = block.text.substring(from, to.coerceAtMost(block.text.length))
+            val visibleNotes = block.notes.filter {
+                notes.containsKey(it.id) && it.offset in from until to
+            }
+            if (visibleNotes.isEmpty()) {
+                Text(
+                    text,
+                    fontSize = fontSize.sp,
+                    lineHeight = (fontSize + 8f).sp,
+                    color = textColor,
+                    modifier = Modifier.padding(bottom = 12.dp)
+                )
+            } else {
+                // Колір маркера читається ТУТ, а не всередині remember:
+                // у лямбді remember @Composable-виклики заборонені.
+                // В E-Ink — чорний: primary темної теми на білому
+                // був би блідим.
+                val accentColor = if (eink) Color.Black
+                    else MaterialTheme.colorScheme.primary
+                val annotated = remember(block, from, to, notes, accentColor) {
+                    buildAnnotatedString {
+                        append(text)
+                        val accent = SpanStyle(color = accentColor)
+                        for (ref in visibleNotes) {
+                            val start = (ref.offset - from).coerceAtLeast(0)
+                            val end = (ref.offset + ref.label.length - from)
+                                .coerceAtMost(text.length)
+                            if (start in 0 until end) {
+                                addStyle(accent, start, end)
+                                addStringAnnotation("footnote", ref.id, start, end)
+                            }
+                        }
+                    }
+                }
+                ClickableText(
+                    text = annotated,
+                    style = TextStyle(
+                        fontSize = fontSize.sp,
+                        lineHeight = (fontSize + 8f).sp,
+                        color = textColor
+                    ),
+                    modifier = Modifier.padding(bottom = 12.dp),
+                    onClick = { offset ->
+                        // Діапазон в 1 символ: запит [offset, offset)
+                        // не знайшов би маркер при натисканні на його перший знак.
+                        val end = (offset + 1).coerceAtMost(annotated.length)
+                        annotated.getStringAnnotations(
+                            "footnote", offset, end
+                        ).firstOrNull()?.let { ann ->
+                            notes[ann.item]?.let { noteText ->
+                                // Заголовок листа — маркер, по якому натиснули.
+                                val label = visibleNotes.firstOrNull {
+                                    it.id == ann.item
+                                }?.label ?: ann.item
+                                onFootnote(label, noteText)
+                            }
+                        }
+                    }
+                )
+            }
+        }
+    }
 }
 
 /** Екран читання: заголовки й абзаци списком, A- / A+ — розмір шрифту. */
@@ -823,6 +1078,14 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
     )
     var showSheet by remember { mutableStateOf(false) }
     var markList by remember { mutableStateOf<List<ReaderStore.Bookmark>>(emptyList()) }
+    // Посторінковий режим: сторінки рахуються вимірюванням тексту
+    // (TextMeasurer) під поточний шрифт і розмір екрана.
+    var paged by remember { mutableStateOf(ReaderStore.paged(context)) }
+    var pages by remember { mutableStateOf<List<Page>?>(null) }
+    var pendingAnchor by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var restoredBook by remember { mutableStateOf<String?>(null) }
+    val measurer = rememberTextMeasurer()
+    val pagerState = rememberPagerState(pageCount = { pages?.size ?: 1 })
 
     // Заголовки книги (індекс блока + заголовок) — для змісту.
     val headings = remember(blocks) {
@@ -830,8 +1093,15 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
             if (block is Block.Heading) index to block else null
         }.orEmpty()
     }
+    // Перший блок поточної сторінки (або видимий блок у прокрутці) —
+    // для закладки ★ і переходів зі змісту.
+    val currentBlockIndex = if (paged) {
+        pages?.getOrNull(pagerState.currentPage)?.pieces?.firstOrNull()?.blockIndex ?: 0
+    } else {
+        listState.firstVisibleItemIndex
+    }
     // Чи є закладка на поточному видимому блоці.
-    val currentBookmarked = markList.any { it.index == listState.firstVisibleItemIndex }
+    val currentBookmarked = markList.any { it.index == currentBlockIndex }
 
     // Кольори читалки. E-Ink — білий фон і чорний текст (висококонтрастний);
     // перемикання і гортання — миттєві, без анімацій (у читалці їх і нема:
@@ -854,14 +1124,48 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
         else MaterialTheme.colorScheme.surface
 
     fun savePosition() {
-        ReaderStore.savePosition(
-            context, book,
-            listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset
-        )
+        if (paged) {
+            ReaderStore.savePage(context, book, pagerState.currentPage)
+        } else {
+            ReaderStore.savePosition(
+                context, book,
+                listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset
+            )
+        }
+    }
+
+    // Перемкнути режим читання; позиція переноситься: у сторінки —
+    // від поточного видимого блока, у прокрутку — до першого блока сторінки.
+    fun setPaged(on: Boolean) {
+        if (on == paged) return
+        if (on) {
+            ReaderStore.savePosition(
+                context, book,
+                listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset
+            )
+            pendingAnchor = listState.firstVisibleItemIndex to 0
+            paged = true
+            ReaderStore.savePaged(context, true)
+        } else {
+            val first = pages?.getOrNull(pagerState.currentPage)
+                ?.pieces?.firstOrNull()?.blockIndex ?: 0
+            ReaderStore.savePage(context, book, pagerState.currentPage)
+            paged = false
+            ReaderStore.savePaged(context, false)
+            scope.launch { listState.scrollToItem(first, 0) }
+        }
+        showSheet = false
     }
 
     // Гучність гортає текст: вниз — на сторінку вперед, вгору — назад.
     fun scrollPage(down: Boolean) {
+        if (paged) {
+            val total = pages?.size ?: 1
+            val target = (pagerState.currentPage + if (down) 1 else -1)
+                .coerceIn(0, total - 1)
+            scope.launch { pagerState.scrollToPage(target) }
+            return
+        }
         val page = listState.layoutInfo.viewportSize.height * 0.9f
         scope.launch {
             listState.scroll(MutatePriority.Default) {
@@ -871,6 +1175,13 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
     }
 
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
+
+    LaunchedEffect(pagerState, paged) {
+        if (!paged) return@LaunchedEffect
+        snapshotFlow { pagerState.currentPage }.collect { page ->
+            ReaderStore.savePage(context, book, page)
+        }
+    }
 
     LaunchedEffect(book) {
         val parsed = Reader.load(context, book)
@@ -912,13 +1223,11 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                     TextButton(onClick = { savePosition(); onBack() }) { Text(s.back) }
                 },
                 actions = {
-                    if (headings.size >= 2) {
-                        TextButton(onClick = { showSheet = true }) { Text(s.tableOfContents) }
-                    }
+                    TextButton(onClick = { showSheet = true }) { Text(s.tableOfContents) }
                     if (blocks != null) {
                         TextButton(onClick = {
                             val items = blocks!!
-                            val idx = listState.firstVisibleItemIndex
+                            val idx = currentBlockIndex
                                 .coerceIn(0, items.lastIndex)
                             val text = when (val b = items[idx]) {
                                 is Block.Heading -> b.text
@@ -973,6 +1282,116 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                 Modifier.fillMaxSize().padding(padding),
                 contentAlignment = Alignment.Center
             ) { CircularProgressIndicator() }
+            paged -> {
+                val items = blocks!!
+                if (pages == null) {
+                    Box(
+                        Modifier.fillMaxSize().padding(padding),
+                        contentAlignment = Alignment.Center
+                    ) { CircularProgressIndicator() }
+                } else {
+                    val pageList = pages!!
+                    BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
+                        val density = LocalDensity.current
+                        val textWidthPx = with(density) {
+                            (maxWidth - 40.dp).toPx().toInt()
+                        }
+                        val textHeightPx = with(density) {
+                            (maxHeight - 28.dp - 24.dp).toPx()
+                        }
+                        LaunchedEffect(blocks, fontSize, maxWidth, maxHeight, paged, density) {
+                            val list = blocks ?: return@LaunchedEffect
+                            val anchor = pendingAnchor?.also { pendingAnchor = null }
+                                ?: if (restoredBook != book.fileName) null
+                                else pages?.getOrNull(pagerState.currentPage)
+                                    ?.pieces?.firstOrNull()
+                                    ?.let { it.blockIndex to it.start }
+                            val computed = withContext(Dispatchers.Default) {
+                                paginate(
+                                    list, measurer, fontSize,
+                                    textWidthPx, textHeightPx, density
+                                )
+                            }
+                            pages = computed
+                            if (computed.isEmpty()) return@LaunchedEffect
+                            val target = when {
+                                anchor != null -> pageContaining(
+                                    computed, anchor.first, anchor.second
+                                )
+                                restoredBook != book.fileName ->
+                                    ReaderStore.page(context, book)
+                                        .coerceIn(0, computed.size - 1)
+                                else -> pagerState.currentPage
+                                    .coerceIn(0, computed.size - 1)
+                            }
+                            restoredBook = book.fileName
+                            if (target != pagerState.currentPage) {
+                                pagerState.scrollToPage(target)
+                            }
+                        }
+                        Column(Modifier.fillMaxSize()) {
+                            HorizontalPager(
+                                state = pagerState,
+                                modifier = Modifier.weight(1f)
+                            ) { pageIndex ->
+                                val page = pageList.getOrNull(pageIndex)
+                                if (page == null) {
+                                    Box(Modifier.fillMaxSize())
+                                } else {
+                                    Box(
+                                        Modifier
+                                            .fillMaxSize()
+                                            .pointerInput(pageIndex) {
+                                                detectTapGestures { offset ->
+                                                    val w = size.width
+                                                    val total = pageList.size
+                                                    val target = when {
+                                                        offset.x < w / 3 ->
+                                                            (pageIndex - 1).coerceAtLeast(0)
+                                                        offset.x > 2 * w / 3 ->
+                                                            (pageIndex + 1)
+                                                                .coerceAtMost(total - 1)
+                                                        else -> pageIndex
+                                                    }
+                                                    if (target != pageIndex) {
+                                                        scope.launch {
+                                                            pagerState.scrollToPage(target)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                    ) {
+                                        Column(
+                                            Modifier.fillMaxSize().padding(
+                                                horizontal = 20.dp, vertical = 12.dp
+                                            )
+                                        ) {
+                                            for (piece in page.pieces) {
+                                                val block = items[piece.blockIndex]
+                                                BlockContent(
+                                                    block, piece.start, piece.end,
+                                                    fontSize, textColor, headingColor,
+                                                    eink, notes
+                                                ) { label, text ->
+                                                    footnote = label to text
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Text(
+                                "${pagerState.currentPage + 1} / ${pageList.size}",
+                                modifier = Modifier.fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                textAlign = TextAlign.Center,
+                                fontSize = 12.sp,
+                                color = textColor
+                            )
+                        }
+                    }
+                }
+            }
             else -> {
                 val items = blocks!!
                 LazyColumn(
@@ -981,78 +1400,10 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
                 ) {
                     itemsIndexed(items, key = { index, _ -> index }) { _, block ->
-                        when (block) {
-                            is Block.Heading -> Text(
-                                block.text,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = (fontSize + 4f).sp,
-                                color = headingColor,
-                                modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
-                            )
-                            is Block.Para -> {
-                                // Абзац з виносками: маркери — кольором і натискаються,
-                                // відкривають примітку в листі знизу; без виносок — звичайний текст.
-                                val visibleNotes = block.notes.filter { notes.containsKey(it.id) }
-                                if (visibleNotes.isEmpty()) {
-                                    Text(
-                                        block.text,
-                                        fontSize = fontSize.sp,
-                                        lineHeight = (fontSize + 8f).sp,
-                                        color = textColor,
-                                        modifier = Modifier.padding(bottom = 12.dp)
-                                    )
-                                } else {
-                                    // Колір маркера читається ТУТ, а не всередині remember:
-                                    // у лямбді remember @Composable-виклики заборонені.
-                                    // В E-Ink — чорний: primary темної теми на білому
-                                    // був би блідим.
-                                    val accentColor = if (eink) Color.Black
-                                        else MaterialTheme.colorScheme.primary
-                                    val annotated = remember(block, notes, accentColor) {
-                                        buildAnnotatedString {
-                                            append(block.text)
-                                            val accent = SpanStyle(color = accentColor)
-                                            for (ref in visibleNotes) {
-                                                val end = (ref.offset + ref.label.length)
-                                                    .coerceAtMost(block.text.length)
-                                                if (ref.offset in 0 until end) {
-                                                    addStyle(accent, ref.offset, end)
-                                                    addStringAnnotation(
-                                                        "footnote", ref.id, ref.offset, end
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                    ClickableText(
-                                        text = annotated,
-                                        style = TextStyle(
-                                            fontSize = fontSize.sp,
-                                            lineHeight = (fontSize + 8f).sp,
-                                            color = textColor
-                                        ),
-                                        modifier = Modifier.padding(bottom = 12.dp),
-                                        onClick = { offset ->
-                                            // Діапазон в 1 символ: запит [offset, offset)
-                                            // не знайшов би маркер при натисканні на його перший знак.
-                                            val end = (offset + 1).coerceAtMost(annotated.length)
-                                            annotated.getStringAnnotations(
-                                                "footnote", offset, end
-                                            ).firstOrNull()?.let { ann ->
-                                                notes[ann.item]?.let { text ->
-                                                    // Заголовок листа — маркер, по якому натиснули.
-                                                    val label = visibleNotes.firstOrNull {
-                                                        it.id == ann.item
-                                                    }?.label ?: ann.item
-                                                    footnote = label to text
-                                                }
-                                            }
-                                        }
-                                    )
-                                }
-                            }
-                        }
+                        BlockContent(
+                            block, 0, block.text.length,
+                            fontSize, textColor, headingColor, eink, notes
+                        ) { label, text -> footnote = label to text }
                     }
                 }
             }
@@ -1071,6 +1422,29 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
             ) {
                 item {
                     Text(
+                        s.readerMode,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    )
+                }
+                item {
+                    Row {
+                        Button(
+                            onClick = { setPaged(true) },
+                            enabled = !paged
+                        ) { Text(s.readerPages) }
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = { setPaged(false) },
+                            enabled = paged
+                        ) { Text(s.readerScroll) }
+                    }
+                }
+                item {
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                }
+                item {
+                    Text(
                         s.tableOfContents,
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.padding(vertical = 8.dp)
@@ -1085,7 +1459,17 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                             .fillMaxWidth()
                             .clickable {
                                 showSheet = false
-                                scope.launch { listState.scrollToItem(index) }
+                                scope.launch {
+                                    if (paged) {
+                                        pagerState.scrollToPage(
+                                            pageContaining(
+                                                pages ?: emptyList(), index, 0
+                                            )
+                                        )
+                                    } else {
+                                        listState.scrollToItem(index)
+                                    }
+                                }
                             }
                             .padding(
                                 start = (heading.level * 12).dp,
@@ -1119,7 +1503,17 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                                 .fillMaxWidth()
                                 .clickable {
                                     showSheet = false
-                                    scope.launch { listState.scrollToItem(mark.index) }
+                                    scope.launch {
+                                        if (paged) {
+                                            pagerState.scrollToPage(
+                                                pageContaining(
+                                                    pages ?: emptyList(), mark.index, 0
+                                                )
+                                            )
+                                        } else {
+                                            listState.scrollToItem(mark.index)
+                                        }
+                                    }
                                 }
                                 .padding(vertical = 8.dp)
                         )
