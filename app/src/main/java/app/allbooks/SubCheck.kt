@@ -7,6 +7,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -28,6 +30,7 @@ import java.io.ByteArrayInputStream
 object SubCheck {
     private const val CHANNEL_ID = "bookmriya_subscriptions"
     private const val NOTIFICATION_ID = 1001
+    private const val AUTO_MAX_PER_SUB = 5
 
     /** Книга проходить фільтр, якщо ключових слів нема або хоч одне
      *  (через кому) є підрядком назви чи імені автора (без регістру). */
@@ -79,28 +82,41 @@ object SubCheck {
         } else {
             matching.filter { it.id !in sub.knownIds }
         }
+        // Відомі id накопичуємо: інакше неповна відповідь сервера
+        // (200 OK зі скороченим списком) стирає базу, і книги
+        // наступного разу знову «нові» — з масовим повторним
+        // завантаженням. Ліміт — щоб набір не ріс без меж.
+        val knownIds = if (sub.knownIds.size + allIds.size > 5000) allIds
+            else sub.knownIds + allIds
         return sub.copy(
-            knownIds = allIds,
+            knownIds = knownIds,
             newIds = newIds,
             lastCheck = System.currentTimeMillis()
         ) to fresh
     }
 
     /** Автозавантаження свіжих книг підписки (якщо ввімкнено):
-     *  кожна — у бажаному форматі, тихо (без тостів). */
+     *  кожна — у бажаному форматі, тихо (без тостів). Не більше
+     *  5 за одну перевірку і тільки не по мобільній мережі:
+     *  пропущені лишаються з міткою «НОВЕ» для ручного завантаження. */
     fun autoDownloadFresh(
         context: Context, settings: NetSettings, s: AppStrings,
         sub: Subscription, fresh: List<Entry>
     ) {
         if (!sub.autoDownload || fresh.isEmpty()) return
-        for (entry in fresh) {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        if (cm.isActiveNetworkMetered) {
+            AppLog.d("SubCheck: автозавантаження пропущено (мобільна мережа)")
+            return
+        }
+        for (entry in fresh.take(AUTO_MAX_PER_SUB)) {
             try {
                 val link = linkForFormat(entry, sub.preferredFormat) ?: continue
                 Downloads.start(
                     context, entry, link, s,
                     sub.user.ifBlank { null }, sub.pass.ifBlank { null },
                     settings.downloadFolder, settings, settings.safFolderUri,
-                    quiet = true
+                    quiet = true, authHost = Uri.parse(sub.url).host
                 )
             } catch (e: Exception) {
                 AppLog.d("SubCheck autodownload failed for ${entry.title}: ${e.message}")
@@ -108,9 +124,34 @@ object SubCheck {
         }
     }
 
+    /** Злити результати перевірки з поточним збереженим списком:
+     *  поки йшла мережева перевірка, користувач міг додати/видалити
+     *  підписку або очистити мітки — прямий save() старого знімка
+     *  ці зміни затре. Видалені підписки не воскресають, додані —
+     *  лишаються як є. */
+    fun mergeResults(
+        context: Context,
+        before: List<Subscription>,
+        updated: List<Subscription>
+    ): List<Subscription> {
+        val beforeByUrl = before.associateBy { it.url }
+        val afterByUrl = updated.associateBy { it.url }
+        return SubscriptionsStore.load(context).map { cur ->
+            val b = beforeByUrl[cur.url]
+            val a = afterByUrl[cur.url]
+            if (a == null || b == null) cur
+            else cur.copy(
+                knownIds = a.knownIds,
+                newIds = cur.newIds + (a.newIds - b.newIds),
+                lastCheck = a.lastCheck
+            )
+        }
+    }
+
     suspend fun run(context: Context) {
+        // Перевірка, мітки «НОВЕ» й автозавантаження — завжди (якщо є
+        // підписки); вимкнені сповіщення зупиняють лише сповіщення.
         val settings = SettingsStore.load(context)
-        if (!settings.notifyNewBooks) return
         val lang = AppLanguages.resolve(LanguageStore.load(context))
         val s = AppLanguages.stringsFor(lang)
         val subs = SubscriptionsStore.load(context)
@@ -127,12 +168,14 @@ object SubCheck {
             }
         }
         val updated = results.map { it.first }
-        SubscriptionsStore.save(context, updated)
+        SubscriptionsStore.save(context, mergeResults(context, subs, updated))
         results.forEach { (sub, fresh) ->
             autoDownloadFresh(context, settings, s, sub, fresh)
         }
-        val freshSubs = updated.filter { it.newIds.isNotEmpty() }
-        if (freshSubs.isNotEmpty()) {
+        // Сповіщати лише про знайдене в цьому запуску: мітки «НОВЕ»
+        // накопичуються, інакше те саме сповіщення повторюється щодня.
+        val freshSubs = results.filter { it.second.isNotEmpty() }.map { it.first }
+        if (settings.notifyNewBooks && freshSubs.isNotEmpty()) {
             showNotification(context, s, freshSubs)
         }
     }
