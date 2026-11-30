@@ -417,6 +417,12 @@ object Reader {
             if (kind == 2) buf?.append('\n')
         }
 
+        /** Роздільник між абзацами всередині <title>: заголовок із кількох
+         *  <p> не злипається в одне слово (flush() наприкінці все обрізає). */
+        fun titleSep() {
+            if (kind == 1) buf?.append(' ')
+        }
+
         /** Початок посилання на виноску: запам'ятати id і позицію маркера. */
         fun startNote(id: String) {
             if (kind != 2) return
@@ -472,6 +478,10 @@ object Reader {
         var inNotesBody = false
         var mainDone = false
         var sectionDepth = 0
+        // Всередині <title>/<subtitle>: <p> там — рядки заголовка,
+        // а не абзаци (інакше «Глава 1» стає звичайним абзацом
+        // і не потрапляє в зміст, а там лишаються самі «***»).
+        var inHeading = false
         // Поточна примітка: id + її абзаци (заголовок секції — першим рядком).
         var noteId: String? = null
         var noteParas: MutableList<String>? = null
@@ -497,13 +507,20 @@ object Reader {
                         inNotesBody = bodyName == "notes"
                         inMainBody = !inNotesBody && !mainDone
                         sectionDepth = 0
+                        inHeading = false
                         noteSectionDepth = 0
                     } else if (inMainBody) {
                         when (name) {
                             "section" -> sectionDepth++
-                            "title" -> out.startHeading(sectionDepth.coerceIn(1, 3))
-                            "subtitle" -> out.startHeading(2)
-                            "p", "v" -> out.startPara()
+                            "title" -> {
+                                inHeading = true
+                                out.startHeading(sectionDepth.coerceIn(1, 3))
+                            }
+                            "subtitle" -> {
+                                inHeading = true
+                                out.startHeading(2)
+                            }
+                            "p", "v" -> if (inHeading) out.titleSep() else out.startPara()
                             "a" -> {
                                 val href = parser.getAttributeValue(null, "l:href")
                                     ?: parser.getAttributeValue(null, "xlink:href")
@@ -542,7 +559,11 @@ object Reader {
                     } else if (inMainBody) {
                         when (name) {
                             "section" -> sectionDepth = (sectionDepth - 1).coerceAtLeast(0)
-                            "title", "subtitle", "p", "v" -> out.flush()
+                            "title", "subtitle" -> {
+                                inHeading = false
+                                out.flush()
+                            }
+                            "p", "v" -> if (!inHeading) out.flush()
                             "a" -> out.endNote()
                         }
                     } else if (inNotesBody) {
@@ -1299,51 +1320,54 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
             ) { CircularProgressIndicator() }
             paged -> {
                 val items = blocks!!
-                if (pages == null) {
-                    Box(
-                        Modifier.fillMaxSize().padding(padding),
-                        contentAlignment = Alignment.Center
-                    ) { CircularProgressIndicator() }
-                } else {
-                    val pageList = pages!!
-                    BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
-                        val density = LocalDensity.current
-                        val textWidthPx = with(density) {
-                            (maxWidth - 40.dp).toPx().toInt()
+                // Рахунок сторінок — поза умовою pages != null: ефект,
+                // що рахує сторінки, мусить стартувати і коли pages == null,
+                // інакше спінер крутиться вічно (помилка PR #41).
+                BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
+                    val density = LocalDensity.current
+                    val textWidthPx = with(density) {
+                        (maxWidth - 40.dp).toPx().toInt()
+                    }
+                    val textHeightPx = with(density) {
+                        (maxHeight - 28.dp - 24.dp).toPx()
+                    }
+                    LaunchedEffect(blocks, fontSize, maxWidth, maxHeight, paged, density) {
+                        val list = blocks ?: return@LaunchedEffect
+                        val anchor = pendingAnchor?.also { pendingAnchor = null }
+                            ?: if (restoredBook != book.fileName) null
+                            else pages?.getOrNull(pagerState.currentPage)
+                                ?.pieces?.firstOrNull()
+                                ?.let { it.blockIndex to it.start }
+                        val computed = withContext(Dispatchers.Default) {
+                            paginate(
+                                list, measurer, fontSize,
+                                textWidthPx, textHeightPx, density
+                            )
                         }
-                        val textHeightPx = with(density) {
-                            (maxHeight - 28.dp - 24.dp).toPx()
-                        }
-                        LaunchedEffect(blocks, fontSize, maxWidth, maxHeight, paged, density) {
-                            val list = blocks ?: return@LaunchedEffect
-                            val anchor = pendingAnchor?.also { pendingAnchor = null }
-                                ?: if (restoredBook != book.fileName) null
-                                else pages?.getOrNull(pagerState.currentPage)
-                                    ?.pieces?.firstOrNull()
-                                    ?.let { it.blockIndex to it.start }
-                            val computed = withContext(Dispatchers.Default) {
-                                paginate(
-                                    list, measurer, fontSize,
-                                    textWidthPx, textHeightPx, density
-                                )
-                            }
-                            pages = computed
-                            if (computed.isEmpty()) return@LaunchedEffect
-                            val target = when {
-                                anchor != null -> pageContaining(
-                                    computed, anchor.first, anchor.second
-                                )
-                                restoredBook != book.fileName ->
-                                    ReaderStore.page(context, book)
-                                        .coerceIn(0, computed.size - 1)
-                                else -> pagerState.currentPage
+                        pages = computed
+                        if (computed.isEmpty()) return@LaunchedEffect
+                        val target = when {
+                            anchor != null -> pageContaining(
+                                computed, anchor.first, anchor.second
+                            )
+                            restoredBook != book.fileName ->
+                                ReaderStore.page(context, book)
                                     .coerceIn(0, computed.size - 1)
-                            }
-                            restoredBook = book.fileName
-                            if (target != pagerState.currentPage) {
-                                pagerState.scrollToPage(target)
-                            }
+                            else -> pagerState.currentPage
+                                .coerceIn(0, computed.size - 1)
                         }
+                        restoredBook = book.fileName
+                        if (target != pagerState.currentPage) {
+                            pagerState.scrollToPage(target)
+                        }
+                    }
+                    if (pages == null) {
+                        Box(
+                            Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) { CircularProgressIndicator() }
+                    } else {
+                        val pageList = pages!!
                         Column(Modifier.fillMaxSize()) {
                             HorizontalPager(
                                 state = pagerState,
