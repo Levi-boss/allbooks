@@ -191,37 +191,72 @@ internal fun paginate(
             is Block.Para -> {
                 if (block.text.isBlank()) continue
                 val layout = measurer.measure(block.text, paraStyle, constraints = constraints)
-                var line = 0
+                val heights = (0 until layout.lineCount).map {
+                    layout.getLineBottom(it) - layout.getLineTop(it)
+                }
+                val split = splitParagraph(
+                    heights, paraBottomPx, textHeightPx, curH, cur.isNotEmpty()
+                )
                 var pieceStart = 0
                 var pieceStartLine = 0
-                while (line < layout.lineCount) {
-                    val lh = layout.getLineBottom(line) - layout.getLineTop(line)
-                    val isLast = line == layout.lineCount - 1
-                    val addPad = if (isLast) paraBottomPx else 0f
-                    if (curH + lh + addPad > textHeightPx && cur.isNotEmpty()) {
-                        if (line > pieceStartLine) {
-                            val end = extendForNotes(
-                                block, layout.getLineEnd(line - 1),
-                                layout.getLineEnd(line - 1)
-                            )
-                            cur.add(PagePiece(bi, pieceStart, end))
-                            pieceStart = maxOf(layout.getLineStart(line), end)
-                            pieceStartLine = line
-                        }
-                        flush()
-                    } else {
-                        curH += lh + addPad
-                        line++
+                for (line in split.breaks) {
+                    if (line > pieceStartLine) {
+                        val end = extendForNotes(
+                            block, layout.getLineEnd(line - 1),
+                            layout.getLineEnd(line - 1)
+                        )
+                        cur.add(PagePiece(bi, pieceStart, end))
+                        pieceStart = maxOf(layout.getLineStart(line), end)
+                        pieceStartLine = line
                     }
+                    flush()
                 }
                 if (pieceStartLine < layout.lineCount && pieceStart < block.text.length) {
                     cur.add(PagePiece(bi, pieceStart, block.text.length))
                 }
+                curH = split.endHeight
             }
         }
     }
     flush()
     return pages
+}
+
+/** Розбивка абзацу на сторінки: breaks — номери рядків, перед якими
+ *  починається нова сторінка (рядок == початку шматка — абзац просто
+ *  переходить на нову сторінку); endHeight — висота останньої сторінки
+ *  після абзацу. Розрив можливий і тоді, коли абзац почав порожню
+ *  сторінку: інакше довгий абзац ставав однією сторінкою і низ тексту
+ *  був недоступний (сторінка не прокручується). Рядок, вищий за сторінку,
+ *  лишається на ній сам (без нескінченного циклу). */
+internal data class ParaSplit(val breaks: List<Int>, val endHeight: Float)
+
+internal fun splitParagraph(
+    lineHeights: List<Float>,
+    lastLinePad: Float,
+    pageHeight: Float,
+    startHeight: Float,
+    pageHasContent: Boolean
+): ParaSplit {
+    val breaks = mutableListOf<Int>()
+    var curH = startHeight
+    var hasContent = pageHasContent
+    var pieceStartLine = 0
+    var line = 0
+    while (line < lineHeights.size) {
+        val lh = lineHeights[line]
+        val pad = if (line == lineHeights.lastIndex) lastLinePad else 0f
+        if (curH + lh + pad > pageHeight && (hasContent || line > pieceStartLine)) {
+            breaks.add(line)
+            pieceStartLine = line
+            curH = 0f
+            hasContent = false
+        } else {
+            curH += lh + pad
+            line++
+        }
+    }
+    return ParaSplit(breaks, curH)
 }
 
 /** Перша сторінка, де є символ (blockIndex, charOffset); інакше —
@@ -263,12 +298,8 @@ object Reader {
     }
 
     /** Ім'я файлу, яке застосунок дає при завантаженні (те саме, що в Downloads.start). */
-    fun expectedFileName(entry: Entry, link: Link): String {
-        val safe = entry.title
-            .replace(Regex("[\\\\/:*?\"<>|\\n\\r]+"), " ")
-            .trim().take(80).ifEmpty { "book" }
-        return "$safe.${Downloads.extension(link)}"
-    }
+    fun expectedFileName(entry: Entry, link: Link): String =
+        Downloads.fileNameFor(entry, link)
 
     /** Карта «ім'я файлу → завантажена книга» (диск, SAF, DownloadManager). */
     fun downloadedMap(
@@ -281,6 +312,54 @@ object Reader {
         } catch (e: Exception) {
             emptyMap()
         }
+
+    /**
+     * Завантажені файли саме цієї книги: ключ — expectedFileName (з автором).
+     * Старі завантаження мали ім'я лише з назви («Вибране.fb2»): такий файл
+     * зараховуємо, тільки якщо автор у його метаданих збігається з автором
+     * книги — інакше книга B з тією ж назвою відкривала б книгу A.
+     * Читає файли/SAF/DownloadManager: викликати не на головному потоці.
+     */
+    fun downloadedFor(
+        context: Context,
+        settings: NetSettings,
+        s: AppStrings,
+        entry: Entry
+    ): Map<String, MyBook> {
+        val all = downloadedMap(context, settings, s)
+        if (all.isEmpty()) return emptyMap()
+        val out = mutableMapOf<String, MyBook>()
+        for (link in entry.links) {
+            if (!link.isAcquisition) continue
+            val key = expectedFileName(entry, link)
+            val exact = all[key]
+            if (exact != null) {
+                out[key] = exact
+                continue
+            }
+            val legacy = Downloads.legacyFileNameFor(entry, link)
+            if (legacy == key) continue
+            val old = all[legacy] ?: continue
+            val meta = try {
+                MyBooks.loadMeta(context, old)
+            } catch (e: Exception) {
+                null
+            }
+            if (authorsMatch(meta?.author, entry.authors.map { it.name })) out[key] = old
+        }
+        return out
+    }
+
+    /** Чи той самий автор: спільне слово з 3+ літер (регістр, порядок
+     *  «Ім'я Прізвище» / «Прізвище, Ім'я» і по батькові не важать).
+     *  Невідомий автор файлу — не збіг. */
+    internal fun authorsMatch(fileAuthor: String?, entryAuthors: List<String>): Boolean {
+        if (fileAuthor.isNullOrBlank()) return false
+        fun words(x: String) = x.lowercase().split(Regex("[^\\p{L}]+"))
+            .filter { it.length >= 3 }.toSet()
+        val fw = words(fileAuthor)
+        return entryAuthors.any { a -> words(a).any { it in fw } }
+    }
 
     /** Знайти завантажений файл для книги з каталогу (для кнопки «Читати»). */
     fun findDownloaded(
@@ -361,7 +440,19 @@ object Reader {
         "&bull;" to "•"
     )
 
-    private fun cleanXml(bytes: ByteArray): String {
+    /** Кодування XML: спершу BOM / UTF-16 без BOM (перші байти «<?»),
+     *  потім encoding="…" з декларації, інакше UTF-8. У UTF-16 декларація
+     *  в ASCII-байтах не читається (між літерами нулі), тож без цього
+     *  такий файл декодувався як UTF-8 і не відкривався. */
+    internal fun xmlCharset(bytes: ByteArray): Charset {
+        fun b(i: Int) = if (i < bytes.size) bytes[i].toInt() and 0xFF else -1
+        when {
+            b(0) == 0xEF && b(1) == 0xBB && b(2) == 0xBF -> return Charsets.UTF_8
+            b(0) == 0xFF && b(1) == 0xFE -> return Charsets.UTF_16LE
+            b(0) == 0xFE && b(1) == 0xFF -> return Charsets.UTF_16BE
+            b(0) == 0x3C && b(1) == 0x00 && b(2) == 0x3F && b(3) == 0x00 -> return Charsets.UTF_16LE
+            b(0) == 0x00 && b(1) == 0x3C && b(2) == 0x00 && b(3) == 0x3F -> return Charsets.UTF_16BE
+        }
         val head = String(bytes.take(200).toByteArray(), Charsets.US_ASCII)
         val enc = Regex("encoding=[\"']([^\"']+)[\"']").find(head)
             ?.groupValues?.getOrNull(1) ?: "UTF-8"
@@ -370,7 +461,12 @@ object Reader {
         } catch (e: Exception) {
             Charsets.UTF_8
         }
-        var text = String(bytes, charset)
+        // Декларація «UTF-16» без BOM і без нулів на початку — не вірити їй.
+        return if (charset.name().startsWith("UTF-16")) Charsets.UTF_8 else charset
+    }
+
+    internal fun cleanXml(bytes: ByteArray): String {
+        var text = String(bytes, xmlCharset(bytes)).removePrefix("\uFEFF")
         text = text.replace(
             Regex("<!DOCTYPE[^\\[]*\\[[^\\]]*\\]>", RegexOption.DOT_MATCHES_ALL), ""
         )
@@ -379,8 +475,23 @@ object Reader {
         return text
     }
 
+    /** Звідки брати XML-парсер; unit-тести (без android.*) підставляють свій. */
+    internal var parserFactory: () -> XmlPullParser = { Xml.newPullParser() }
+
+    /** Ім'я тега без префікса простору імен: «opf:item» → «item». */
+    private fun XmlPullParser.localName(): String = name.substringAfter(':').lowercase()
+
+    /** Атрибут без префікса або з будь-яким префіксом («opf:href»). */
+    private fun XmlPullParser.attr(local: String): String? {
+        getAttributeValue(null, local)?.let { return it }
+        for (i in 0 until attributeCount) {
+            if (getAttributeName(i).substringAfter(':') == local) return getAttributeValue(i)
+        }
+        return null
+    }
+
     private fun newParser(text: String): XmlPullParser {
-        val parser = Xml.newPullParser()
+        val parser = parserFactory()
         parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
         parser.setInput(ByteArrayInputStream(text.toByteArray(Charsets.UTF_8)), "UTF-8")
         return parser
@@ -468,7 +579,7 @@ object Reader {
     // з <a l:href="#..."> у тексті. Заголовки — з <title>,
     // абзаци — з <p> і <v> (вірші). ---
 
-    private fun parseFb2(stream: InputStream): ParsedBook {
+    internal fun parseFb2(stream: InputStream): ParsedBook {
         val bytes = stream.readBounded(48 * 1024 * 1024) ?: return ParsedBook(emptyList())
         val parser = newParser(cleanXml(bytes))
         val out = BlockCollector()
@@ -606,20 +717,43 @@ object Reader {
     // Текстові записи архіву: тільки їх читаємо в пам'ять. Картинки,
     // шрифти, CSS і медіа пропускаємо — інакше EPUB на 30+ МБ з
     // картинками вантажить всю пам'ять.
-    private fun isEpubTextEntry(name: String): Boolean {
+    // Пропускаємо за відомими «нетекстовими» розширеннями, а не беремо
+    // за текстовими: глава може бути без розширення (href="chapter"),
+    // а маніфест ще не прочитано (ZIP читається одним проходом).
+    private val EPUB_BINARY_EXTS = setOf(
+        "jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "tif", "tiff",
+        "ttf", "otf", "woff", "woff2", "eot", "css",
+        "mp3", "mp4", "m4a", "m4v", "ogg", "wav", "aac", "webm", "js"
+    )
+
+    private fun hasTextExtension(name: String): Boolean {
         val lower = name.lowercase()
         return lower.endsWith(".xml") || lower.endsWith(".opf") ||
             lower.endsWith(".ncx") || lower.endsWith(".xhtml") ||
             lower.endsWith(".html") || lower.endsWith(".htm")
     }
 
-    private fun parseEpub(stream: InputStream): ParsedBook {
+    internal fun isEpubTextEntry(name: String): Boolean {
+        val file = name.substringAfterLast('/').lowercase()
+        if (file == "mimetype") return false
+        val ext = file.substringAfterLast('.', "")
+        return ext !in EPUB_BINARY_EXTS
+    }
+
+    internal fun parseEpub(stream: InputStream): ParsedBook {
         val entries = mutableMapOf<String, ByteArray>()
         ZipInputStream(stream).use { zip ->
             var e = zip.nextEntry
             while (e != null) {
                 if (!e.isDirectory && isEpubTextEntry(e.name)) {
-                    entries[e.name] = zip.readBounded(16 * 1024 * 1024) ?: return ParsedBook(emptyList())
+                    val data = zip.readBounded(16 * 1024 * 1024)
+                    when {
+                        data != null -> entries[e.name] = data
+                        // Завеликий запис без текстового розширення (шрифт,
+                        // медіа з чужим розширенням) — пропустити, не валити книгу.
+                        !hasTextExtension(e.name) -> {}
+                        else -> return ParsedBook(emptyList())
+                    }
                 }
                 zip.closeEntry()
                 e = zip.nextEntry
@@ -651,8 +785,8 @@ object Reader {
         val parser = newParser(cleanXml(containerBytes))
         var event = parser.eventType
         while (event != XmlPullParser.END_DOCUMENT) {
-            if (event == XmlPullParser.START_TAG && parser.name.lowercase() == "rootfile") {
-                return parser.getAttributeValue(null, "full-path")
+            if (event == XmlPullParser.START_TAG && parser.localName() == "rootfile") {
+                return parser.attr("full-path")
             }
             event = parser.next()
         }
@@ -666,15 +800,16 @@ object Reader {
         var event = parser.eventType
         while (event != XmlPullParser.END_DOCUMENT) {
             if (event == XmlPullParser.START_TAG) {
-                when (parser.name.lowercase()) {
+                // Префікси (opf:item, opf:itemref) — частий варіант OPF.
+                when (parser.localName()) {
                     "item" -> {
-                        val id = parser.getAttributeValue(null, "id")
-                        val href = parser.getAttributeValue(null, "href")
-                        val type = parser.getAttributeValue(null, "media-type") ?: ""
+                        val id = parser.attr("id")
+                        val href = parser.attr("href")
+                        val type = parser.attr("media-type") ?: ""
                         if (id != null && href != null) manifest[id] = href to type
                     }
                     "itemref" -> {
-                        parser.getAttributeValue(null, "idref")?.let { spine.add(it) }
+                        parser.attr("idref")?.let { spine.add(it) }
                     }
                 }
             }
@@ -704,16 +839,24 @@ object Reader {
         return null
     }
 
-    private fun parseXhtml(bytes: ByteArray): List<Block> {
+    private fun isXhtmlBlock(name: String): Boolean =
+        headingLevel(name) != null || name == "p" || name == "div" ||
+            name == "li" || name == "blockquote"
+
+    internal fun parseXhtml(bytes: ByteArray): List<Block> {
         val parser = newParser(cleanXml(bytes))
         val out = BlockCollector()
         var event = parser.eventType
         var inHead = false
         var skipDepth = 0 // всередині <script> або <style>
+        // Глибина відкритих блочних тегів: після </p> всередині <div>
+        // текст div продовжується новим абзацом, а не губиться.
+        var blockDepth = 0
         while (event != XmlPullParser.END_DOCUMENT) {
             when (event) {
                 XmlPullParser.START_TAG -> {
-                    val name = parser.name.lowercase()
+                    val name = parser.localName()
+                    if (skipDepth == 0 && !inHead && isXhtmlBlock(name)) blockDepth++
                     when {
                         name == "head" -> inHead = true
                         name == "script" || name == "style" -> skipDepth++
@@ -728,15 +871,19 @@ object Reader {
                 }
                 XmlPullParser.TEXT -> if (skipDepth == 0 && !inHead) out.text(parser.text)
                 XmlPullParser.END_TAG -> {
-                    val name = parser.name.lowercase()
+                    val name = parser.localName()
                     when {
                         name == "head" -> inHead = false
                         name == "script" || name == "style" ->
                             skipDepth = (skipDepth - 1).coerceAtLeast(0)
                         skipDepth > 0 || inHead -> {}
-                        headingLevel(name) != null || name == "p" ||
-                            name == "div" || name == "li" ||
-                            name == "blockquote" -> out.flush()
+                        isXhtmlBlock(name) -> {
+                            out.flush()
+                            blockDepth = (blockDepth - 1).coerceAtLeast(0)
+                            // Зовнішній блок ще відкритий: його решта тексту —
+                            // окремий абзац («<div>До<p>…</p>Після</div>»).
+                            if (blockDepth > 0) out.startPara()
+                        }
                     }
                 }
             }
@@ -1146,6 +1293,9 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
 
     fun savePosition() {
         if (paged) {
+            // Сторінки ще не пораховані/не відновлені: pagerState стоїть
+            // на 0, і збереження затерло б збережену сторінку.
+            if (restoredBook != book.fileName) return
             ReaderStore.savePage(context, book, pagerState.currentPage)
         } else {
             ReaderStore.savePosition(
@@ -1170,7 +1320,9 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
         } else {
             val first = pages?.getOrNull(pagerState.currentPage)
                 ?.pieces?.firstOrNull()?.blockIndex ?: 0
-            ReaderStore.savePage(context, book, pagerState.currentPage)
+            if (restoredBook == book.fileName) {
+                ReaderStore.savePage(context, book, pagerState.currentPage)
+            }
             paged = false
             ReaderStore.savePaged(context, false)
             scope.launch { listState.scrollToItem(first, 0) }
@@ -1200,7 +1352,11 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
     LaunchedEffect(pagerState, paged) {
         if (!paged) return@LaunchedEffect
         snapshotFlow { pagerState.currentPage }.collect { page ->
-            ReaderStore.savePage(context, book, page)
+            // Перша подія — 0, ще до відновлення збереженої сторінки:
+            // зберігаємо лише після того, як ефект розбивки її відновив.
+            if (restoredBook == book.fileName) {
+                ReaderStore.savePage(context, book, page)
+            }
         }
     }
 
@@ -1356,9 +1512,13 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                             else -> pagerState.currentPage
                                 .coerceIn(0, computed.size - 1)
                         }
-                        restoredBook = book.fileName
                         if (target != pagerState.currentPage) {
                             pagerState.scrollToPage(target)
+                        }
+                        // Після прокрутки: тепер колектор може зберігати.
+                        if (restoredBook != book.fileName) {
+                            restoredBook = book.fileName
+                            ReaderStore.savePage(context, book, pagerState.currentPage)
                         }
                     }
                     if (pages == null) {

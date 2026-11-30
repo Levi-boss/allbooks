@@ -88,6 +88,7 @@ import app.allbooks.opds.Link
 import app.allbooks.opds.OpdsParser
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
@@ -188,14 +189,21 @@ fun CatalogScreen() {
     // внизу праворуч); файл шукаємо тільки при натисканні.
     val lastRead = ReaderStore.lastRead(context)
 
+    val continueScope = rememberCoroutineScope()
     fun onContinueReading() {
         val fileName = lastRead?.first ?: return
-        val myBook = Reader.downloadedMap(context, settings, s)[fileName]
-        if (myBook != null) {
-            readingBook = ReaderBook.fromMyBook(myBook)
-        } else {
-            ReaderStore.clearLastRead(context)
-            Toast.makeText(context, s.continueMissing, Toast.LENGTH_SHORT).show()
+        // Список файлів (диск, SAF, DownloadManager) — не на головному
+        // потоці: повільний SAF-провайдер інакше дає ANR.
+        continueScope.launch {
+            val myBook = withContext(Dispatchers.IO) {
+                Reader.downloadedMap(context, settings, s)[fileName]
+            }
+            if (myBook != null) {
+                readingBook = ReaderBook.fromMyBook(myBook)
+            } else {
+                ReaderStore.clearLastRead(context)
+                Toast.makeText(context, s.continueMissing, Toast.LENGTH_SHORT).show()
+            }
         }
     }
     var showSubscriptions by remember { mutableStateOf(false) }
@@ -314,7 +322,12 @@ fun CatalogScreen() {
         SubscriptionsScreen(
             s = s,
             settings = settings,
-            onBack = { showSubscriptions = false },
+            onBack = {
+                showSubscriptions = false
+                // Екран підписок міг їх змінити: інакше ✓/+ на книзі
+                // працюють зі старим списком.
+                vm.refreshSubscriptions()
+            },
             onOpen = { url, ids ->
                 showSubscriptions = false
                 vm.openSubscription(url, ids)
@@ -346,7 +359,8 @@ fun CatalogScreen() {
                 settings = it
                 SettingsStore.save(context, it)
             },
-            onBack = { showSettings = false }
+            onBack = { showSettings = false },
+            onDataImported = { vm.reloadAfterImport() }
         )
         return
     }
@@ -441,7 +455,7 @@ fun CatalogScreen() {
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val chosen = folderDraft.trim().ifEmpty { "BookMriya" }
+                    val chosen = Downloads.cleanFolderName(folderDraft)
                     val updated = settings.copy(downloadFolder = chosen, folderChosen = true)
                     settings = updated
                     SettingsStore.save(context, updated)
@@ -458,6 +472,9 @@ fun CatalogScreen() {
     val scope = rememberCoroutineScope()
     val subs by vm.subscriptions.collectAsState()
     val isSubscribed = { url: String -> subs.any { it.url == url } }
+    // Підписки, що зараз зберігаються (запит бази ще йде): друге
+    // натискання «+» не створює дубль.
+    val subscribing = remember { mutableSetOf<String>() }
 
     // Для сторінки книги: якщо її відкрито з глобального пошуку —
     // шаблон пошуку і логін/пароль її каталогу, інакше — поточної стрічки.
@@ -474,14 +491,20 @@ fun CatalogScreen() {
     // Підписка: зберігаємо поточний список книг як базу, щоб новими
     // вважалися лише книги, що з'являться після підписки.
     fun toggleSubscription(type: String, name: String, url: String, user: String?, pass: String?) {
-        if (isSubscribed(url)) {
-            SubscriptionsStore.save(context, subs.filterNot { it.url == url })
+        if (url in subscribing) return
+        // Свіжий список зі сховища, а не знімок ViewModel: інакше
+        // відписка воскрешає підписки, видалені на екрані «Підписки».
+        val stored = SubscriptionsStore.load(context)
+        if (stored.any { it.url == url }) {
+            SubscriptionsStore.save(context, stored.filterNot { it.url == url })
             vm.refreshSubscriptions()
             Toast.makeText(context, s.unsubscribed, Toast.LENGTH_SHORT).show()
             return
         }
         maybeAskNotifications()
+        subscribing.add(url)
         scope.launch {
+          try {
             val baseline = try {
                 withContext(Dispatchers.IO) {
                     val client = Net.buildClient(settings)
@@ -494,9 +517,14 @@ fun CatalogScreen() {
             } catch (e: Exception) {
                 emptySet()
             }
+            val current = SubscriptionsStore.load(context)
+            if (current.any { it.url == url }) {
+                vm.refreshSubscriptions()
+                return@launch
+            }
             SubscriptionsStore.save(
                 context,
-                SubscriptionsStore.load(context) + Subscription(
+                current + Subscription(
                     type = type, name = name, url = url,
                     knownIds = baseline, newIds = emptySet(),
                     lastCheck = System.currentTimeMillis(),
@@ -507,6 +535,9 @@ fun CatalogScreen() {
             )
             vm.refreshSubscriptions()
             Toast.makeText(context, s.subscribed, Toast.LENGTH_SHORT).show()
+          } finally {
+            subscribing.remove(url)
+          }
         }
     }
 
@@ -613,15 +644,35 @@ fun CatalogScreen() {
             val f = uiState.feed
             when {
                 sel != null -> {
-                val downloadedBooks = remember(sel) { Reader.downloadedMap(context, settings, s) }
-                val readBook = remember(sel) { Reader.findDownloaded(sel, downloadedBooks) }
+                // Завантажені файли цієї книги — у фоні (не блокує головний
+                // потік) і живо: після завершення завантаження з'являється
+                // «Читати», а формат позначається як завантажений.
+                var downloadedBooks by remember(sel) { mutableStateOf<Map<String, MyBook>>(emptyMap()) }
+                LaunchedEffect(sel, settings) {
+                    var lastState: List<Pair<Long, Int>>? = null
+                    while (true) {
+                        val state = withContext(Dispatchers.IO) {
+                            Downloads.list(context, s).map { it.id to it.status }
+                        }
+                        if (state != lastState) {
+                            lastState = state
+                            downloadedBooks = withContext(Dispatchers.IO) {
+                                Reader.downloadedFor(context, settings, s, sel)
+                            }
+                        }
+                        delay(2000)
+                    }
+                }
+                val readBook = Reader.findDownloaded(sel, downloadedBooks)
                 BookDetail(
                     s = s,
                     e = sel,
                     onAuthor = { a ->
                         val target = authorTarget(a, sel, detailTemplate)
                         if (target != null) {
-                            vm.openUrl(target)
+                            // Каталог книги (з глобального пошуку чи закладок),
+                            // а не поточний: інакше пароль не той або ніякий.
+                            vm.openUrl(target, vm.selectedBookCatalog.value)
                         } else {
                             Toast.makeText(
                                 context,
@@ -631,7 +682,7 @@ fun CatalogScreen() {
                         }
                     },
                     onSeries = { url ->
-                        vm.openUrl(url)
+                        vm.openUrl(url, vm.selectedBookCatalog.value)
                     },
                     onOpenSite = { url ->
                         try {

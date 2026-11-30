@@ -109,7 +109,9 @@ object MyBooks {
             out.addAll(listSaf(context, settings.safFolderUri))
             out.forEach { seen.add(it.fileName) }
         } else {
-            val folder = settings.downloadFolder.trim().ifEmpty { "BookMriya" }
+            // Те саме очищення, що й при завантаженні (Downloads.enqueue):
+            // старі збережені «сирі» назви («Книги/Фантастика») теж знаходяться.
+            val folder = Downloads.cleanFolderName(settings.downloadFolder)
             val dir = File(
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
                 folder

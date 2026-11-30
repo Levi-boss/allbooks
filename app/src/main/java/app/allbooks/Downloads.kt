@@ -1,11 +1,13 @@
 package app.allbooks
 
+import android.Manifest
 import android.app.DownloadManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
 import android.os.Build
@@ -15,6 +17,7 @@ import android.provider.MediaStore
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import app.allbooks.net.Net
 import app.allbooks.net.NetSettings
@@ -265,12 +268,37 @@ object Downloads {
                     .setProgress(0, 0, true)
             }
         }
+        // Android 13+: без дозволу POST_NOTIFICATIONS сповіщення не показати —
+        // перевіряємо явно (інакше lint MissingPermission і тихий збій).
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(c, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return
         NotificationManagerCompat.from(c).notify(notificationId(item.id), builder.build())
     }
 
     private fun cancelSafNotification(c: Context, id: Long) {
         NotificationManagerCompat.from(c).cancel(notificationId(id))
     }
+
+    private val UNSAFE_NAME = Regex("[\\\\/:*?\"<>|\\n\\r]+")
+
+    private fun safeTitle(entry: Entry): String =
+        entry.title.replace(UNSAFE_NAME, " ").trim().take(80).ifEmpty { "book" }
+
+    /** Ім'я файлу книги: «Назва - Автор.формат». Автор в імені — щоб різні
+     *  книги з однаковою назвою («Вибране») не ділили один файл і кнопку
+     *  «Читати». Без автора — як раніше, тільки назва. */
+    fun fileNameFor(entry: Entry, link: Link): String {
+        val author = entry.authors.firstOrNull()?.name.orEmpty()
+            .replace(UNSAFE_NAME, " ").replace(Regex("\\s+"), " ").trim().take(40)
+        val base = if (author.isEmpty()) safeTitle(entry) else "${safeTitle(entry)} - $author"
+        return "$base.${extension(link)}"
+    }
+
+    /** Старе ім'я (до автора в імені) — щоб знаходити вже завантажені книги. */
+    fun legacyFileNameFor(entry: Entry, link: Link): String =
+        "${safeTitle(entry)}.${extension(link)}"
 
     fun extension(link: Link): String {
         val t = link.type.lowercase()
@@ -309,12 +337,7 @@ object Downloads {
         quiet: Boolean = false,
         authHost: String? = null
     ): Boolean {
-        val safe = entry.title
-            .replace(Regex("[\\\\/:*?\"<>|\\n\\r]+"), " ")
-            .trim()
-            .take(80)
-            .ifEmpty { "book" }
-        val name = "$safe.${extension(link)}"
+        val name = fileNameFor(entry, link)
         val via = when {
             safFolderUri.isNotBlank() -> "saf"
             settings.proxyMode != ProxyMode.NONE || settings.useDoh -> "okhttp"

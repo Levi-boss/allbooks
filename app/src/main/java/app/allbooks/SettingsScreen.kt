@@ -52,7 +52,9 @@ fun SettingsScreen(
     catalogs: List<String>,
     onLanguageChange: (String) -> Unit,
     onSettingsChange: (NetSettings) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    // Після імпорту копії: перечитати каталоги/підписки/закладки у ViewModel.
+    onDataImported: () -> Unit = {}
 ) {
     var mode by remember { mutableStateOf(settings.proxyMode) }
     var host by remember { mutableStateOf(settings.proxyHost) }
@@ -85,7 +87,11 @@ fun SettingsScreen(
         proxyPass = pass,
         useDoh = useDoh,
         startCatalog = startCatalog,
-        downloadFolder = folder.trim().ifEmpty { "BookMriya" },
+        // Назва папки — та сама, у яку реально йдуть завантаження
+        // (Downloads.cleanFolderName), інакше «Мої книги» шукають в іншій.
+        // SAF-папка: тут лише її назва для показу, не чіпаємо.
+        downloadFolder = if (safFolderUri.isNotBlank()) folder.trim().ifEmpty { "BookMriya" }
+            else Downloads.cleanFolderName(folder),
         folderChosen = true,
         safFolderUri = safFolderUri,
         theme = theme,
@@ -165,6 +171,7 @@ fun SettingsScreen(
                     Toast.makeText(context, s.backupInvalid, Toast.LENGTH_LONG).show()
                 } else {
                     applyImported(result.first)
+                    onDataImported()
                     Toast.makeText(context, s.backupImported, Toast.LENGTH_LONG).show()
                 }
             }

@@ -126,6 +126,19 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         _favourites.value = FavouritesStore.load(context)
     }
 
+    /** Перечитати власні каталоги зі сховища (після імпорту резервної копії):
+     *  інакше список на головній і save/delete працюють зі старим знімком. */
+    fun reloadCustomCatalogs() {
+        _customCatalogs.value = CustomStore.load(context)
+    }
+
+    /** Після імпорту копії: каталоги, підписки й закладки — заново зі сховищ. */
+    fun reloadAfterImport() {
+        reloadCustomCatalogs()
+        refreshSubscriptions()
+        refreshFavourites()
+    }
+
     /** Додати книгу в закладки або прибрати її звідти. */
     fun toggleFavourite(entry: Entry) {
         val catalog = _selectedBookCatalog.value ?: _currentCatalog.value
@@ -220,15 +233,35 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         openUrl(url)
     }
 
-    /** Відкрити підписку: нові книги показати, мітки «НОВЕ» скинути. */
+    /** Відкрити підписку: нові книги показати, мітки «НОВЕ» скинути.
+     *  Логін/пароль — з каталогу підписки (за її authHost), інакше —
+     *  збережені в самій підписці: з головної поточного каталогу нема,
+     *  і без цього запит ішов без пароля (401 без діалогу логіна). */
     fun openSubscription(url: String, ids: Set<String>) {
         _newIds.value = ids
-        val cleared = SubscriptionsStore.load(context).map {
+        val all = SubscriptionsStore.load(context)
+        val sub = all.firstOrNull { it.url == url }
+        val cleared = all.map {
             if (it.url == url) it.copy(newIds = emptySet()) else it
         }
         SubscriptionsStore.save(context, cleared)
         refreshSubscriptions()
-        openUrl(url)
+        openUrl(url, sub?.let { catalogForSubscription(it) })
+    }
+
+    /** Каталог для підписки: власний/вбудований з тим самим хостом, що
+     *  видав пароль; інакше — тимчасовий каталог з логіном/паролем підписки
+     *  (адреса — сама підписка, тож пароль піде тільки на її хост). */
+    private fun catalogForSubscription(sub: Subscription): Catalog? {
+        val host = sub.authHost.ifBlank { Uri.parse(sub.url).host.orEmpty() }
+        if (host.isBlank()) return null
+        val known = (_customCatalogs.value + CATALOGS).firstOrNull { cat ->
+            Uri.parse(cat.urls.firstOrNull().orEmpty()).host.equals(host, ignoreCase = true)
+        }
+        if (known != null) return known
+        if (sub.user.isBlank()) return null
+        if (!Uri.parse(sub.url).host.equals(host, ignoreCase = true)) return null
+        return Catalog(sub.name, "", listOf(sub.url), sub.user, sub.pass)
     }
 
     fun goHome() {
@@ -254,6 +287,10 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         if (navStack.isEmpty()) {
             _currentCatalog.value = null
             _newIds.value = emptySet()
+        } else {
+            // Каталог кроку, на який повертаємось (після переходу з
+            // підписки чи книги іншого каталогу — пароль саме його).
+            navStack.last().catalog?.let { _currentCatalog.value = it }
         }
         loadTop()
         return true
@@ -274,9 +311,13 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setGlobalQuery(q: String) {
-        _globalSearch.update {
-            if (q.isBlank()) GlobalSearchState() else it.copy(query = q)
+        // Порожнє поле — скасувати пошук, що ще йде: інакше запізнілі
+        // секції з'являються під порожнім полем.
+        if (q.isBlank()) {
+            clearGlobalSearch()
+            return
         }
+        _globalSearch.update { it.copy(query = q) }
     }
 
     fun clearGlobalSearch() {
@@ -360,12 +401,14 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     /** Зберегти логін/пароль після 401 і перезавантажити стрічку. */
     fun saveAuth(user: String, pass: String) {
         val cat = _currentCatalog.value ?: return
-        val custom = _customCatalogs.value
+        // Актуальний список зі сховища, а не знімок у пам'яті.
+        val custom = CustomStore.load(context)
         if (custom.any { it.name == cat.name && it.urls == cat.urls }) {
             val updated = cat.copy(user = user, pass = pass)
             val next = custom.map { if (it.name == cat.name && it.urls == cat.urls) updated else it }
             _customCatalogs.value = next
             CustomStore.save(context, next)
+            replaceInStack(cat, updated)
             _currentCatalog.value = updated
         } else {
             // Пароль — під новим ключем (назва + адреса); старий запис
@@ -395,18 +438,39 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         val n = name.replace("|", " ").replace("\n", " ").trim().ifEmpty { u }
         if (u.length <= 8) return null
         val cat = Catalog(n, u, listOf(u), user.trim(), pass)
-        val custom = _customCatalogs.value
-        val next = if (old != null) custom.map { if (it == old) cat else it } else custom + cat
+        // Читаємо сховище, а не знімок у пам'яті: після імпорту копії
+        // знімок застарілий, і збереження стирало б імпортовані каталоги.
+        val custom = CustomStore.load(context)
+        val next = if (old != null) {
+            var replaced = false
+            val mapped = custom.map {
+                if (!replaced && sameCatalog(it, old)) { replaced = true; cat } else it
+            }
+            if (replaced) mapped else mapped + cat
+        } else custom + cat
         _customCatalogs.value = next
         CustomStore.save(context, next)
-        if (_currentCatalog.value == old) _currentCatalog.value = cat
+        if (old != null) {
+            replaceInStack(old, cat)
+            if (_currentCatalog.value == old) _currentCatalog.value = cat
+        }
         return cat
     }
 
     fun deleteCustomCatalog(c: Catalog) {
-        val next = _customCatalogs.value - c
+        val next = CustomStore.load(context).filterNot { sameCatalog(it, c) }
         _customCatalogs.value = next
         CustomStore.save(context, next)
+    }
+
+    // Той самий власний каталог: назва + адреса (пароль у сховищі й
+    // у знімку може відрізнятися — після імпорту або зміни пароля).
+    private fun sameCatalog(a: Catalog, b: Catalog): Boolean =
+        a.name == b.name && a.urls == b.urls
+
+    /** Оновити каталог у кроках стека (новий пароль — і для «Назад»). */
+    private fun replaceInStack(old: Catalog, new: Catalog) {
+        navStack = navStack.map { if (it.catalog == old) it.copy(catalog = new) else it }
     }
 
     private fun push(entry: NavEntry) {
