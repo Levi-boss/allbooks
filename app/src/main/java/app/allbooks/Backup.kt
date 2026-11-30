@@ -70,6 +70,7 @@ object Backup {
             o.put("keywords", sub.includeKeywords)
             o.put("format", sub.preferredFormat ?: "")
             o.put("auto_download", sub.autoDownload)
+            o.put("auth_host", sub.authHost)
             subs.put(o)
         }
         root.put("subscriptions", subs)
@@ -202,7 +203,8 @@ object Backup {
                         user = o.optString("user", ""),
                         includeKeywords = o.optString("keywords", ""),
                         preferredFormat = o.optString("format", "").ifBlank { null },
-                        autoDownload = o.optBoolean("auto_download", false)
+                        autoDownload = o.optBoolean("auto_download", false),
+                        authHost = o.optString("auth_host", "")
                     )
                 )
                 haveUrls.add(url)

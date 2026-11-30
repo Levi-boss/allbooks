@@ -310,14 +310,16 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                                         .callTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
                                         .build()
                                     val (u, p) = credsFor(cat)
-                                    val root = Net.fetchFirst(client, cat.urls, u, p)
+                                    val authHost = cat.urls.firstOrNull()
+                                        ?.let { Uri.parse(it).host }
+                                    val root = Net.fetchFirst(client, cat.urls, u, p, authHost)
                                     val rootFeed = OpdsParser.parse(
                                         ByteArrayInputStream(root.bytes), root.url
                                     )
                                     val template = rootFeed.searchUrl
                                         ?: return@withTimeout null
                                     val sr = Net.fetchFirst(
-                                        client, listOf(searchUrlFor(template, q)), u, p
+                                        client, listOf(searchUrlFor(template, q)), u, p, authHost
                                     )
                                     val sfeed = OpdsParser.parse(
                                         ByteArrayInputStream(sr.bytes), sr.url
@@ -440,6 +442,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         }
         val catalog = _currentCatalog.value
         val (user, pass) = catalog?.let { credsFor(it) } ?: (null to null)
+        val authHost = catalog?.urls?.firstOrNull()?.let { Uri.parse(it).host }
         loadJob = viewModelScope.launch {
             _uiState.value = CatalogUiState(
                 loading = true, canGoBack = true, isHome = false, navId = top.id
@@ -448,7 +451,7 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
                 val settings = SettingsStore.load(context)
                 val feed = withContext(Dispatchers.IO) {
                     val client = Net.buildClient(settings)
-                    val r = Net.fetchFirst(client, top.urls, user, pass)
+                    val r = Net.fetchFirst(client, top.urls, user, pass, authHost)
                     OpdsParser.parse(ByteArrayInputStream(r.bytes), r.url)
                 }
                 top.feed = feed

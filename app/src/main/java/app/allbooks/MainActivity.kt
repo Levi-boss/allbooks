@@ -485,7 +485,10 @@ fun CatalogScreen() {
             val baseline = try {
                 withContext(Dispatchers.IO) {
                     val client = Net.buildClient(settings)
-                    val r = Net.fetchFirst(client, listOf(url), user, pass)
+                    val r = Net.fetchFirst(
+                        client, listOf(url), user, pass,
+                        authHost = vm.detailAuthHost()
+                    )
                     OpdsParser.parse(ByteArrayInputStream(r.bytes), r.url).entries.map { it.id }.toSet()
                 }
             } catch (e: Exception) {
@@ -498,7 +501,8 @@ fun CatalogScreen() {
                     knownIds = baseline, newIds = emptySet(),
                     lastCheck = System.currentTimeMillis(),
                     user = user ?: "",
-                    pass = pass ?: ""
+                    pass = pass ?: "",
+                    authHost = vm.detailAuthHost() ?: ""
                 )
             )
             vm.refreshSubscriptions()
