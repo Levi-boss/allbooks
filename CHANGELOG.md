@@ -17,7 +17,12 @@
 - Catalogs: author/series opened from global search or Favourites keeps the book's own catalog (and its password); clearing the global-search field cancels the running search
 - Backup: after an import, editing a catalog no longer wipes the imported ones; imported reader page positions (page_*) are restored
 - Book card: updates after a download finishes (Read appears, the downloaded format is marked); file lists are read off the main thread (no freeze on slow SAF providers)
-- Tests: 30 unit tests (was 15): file names, paragraph splitting, UTF-16, EPUB prefixes and no-extension chapters, subscription ids, proxy auth, credential host check
+- Reader (scroll mode): the position is now saved while reading (before, only on exit, so minimising the app could lose progress); the feed scroll position is saved under its own page (before, under the next page's id)
+- Subscriptions: the background check now waits for auto-downloads to finish (before, the job could end mid-download); notifications count only books found in this run
+- "Open in…" now lists third-party readers on Android 11+ (added <queries> for VIEW)
+- Catalog dialog: the HTTP password warning now shows even when a proxy is on
+- My Books: two quick refreshes no longer race; paged-mode tap targets use the current page count after a font change
+- Tests: 31 unit tests (was 15): file names, paragraph splitting, UTF-16, EPUB prefixes and no-extension chapters, subscription ids, proxy auth, credential host check, http password warning
 
 ## 0.4.1 — 2026-11-30
 
