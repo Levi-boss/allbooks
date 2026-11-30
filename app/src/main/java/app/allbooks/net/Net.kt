@@ -4,6 +4,7 @@ import app.allbooks.AppLog
 import okhttp3.Authenticator
 import okhttp3.Credentials
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.dnsoverhttps.DnsOverHttps
@@ -141,12 +142,16 @@ object Net {
         return builder.build()
     }
 
-    /** Пробує по черзі основну адресу та дзеркала, повертає першу успішну відповідь. */
+    /** Пробує по черзі основну адресу та дзеркала, повертає першу успішну відповідь.
+     *  Логін/пароль — тільки на authHost: посилання з фіда може вести на чужий
+     *  хост, а OkHttp знімає Authorization лише при перенаправленні, не на
+     *  першому запиті. authHost null — пароль нікому не віддається. */
     fun fetchFirst(
         client: OkHttpClient,
         urls: List<String>,
         user: String? = null,
-        pass: String? = null
+        pass: String? = null,
+        authHost: String? = null
     ): FetchResult {
         var last: Exception? = null
         for (u in urls) {
@@ -154,7 +159,9 @@ object Net {
                 val reqBuilder = Request.Builder()
                     .url(u)
                     .header("User-Agent", "BookMriya/2.0 (Android)")
-                if (!user.isNullOrBlank()) {
+                if (!user.isNullOrBlank() && authHost != null &&
+                    u.toHttpUrlOrNull()?.host == authHost
+                ) {
                     reqBuilder.header("Authorization", Credentials.basic(user, pass ?: ""))
                 }
                 val req = reqBuilder.build()
