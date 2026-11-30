@@ -76,6 +76,7 @@ import app.allbooks.net.NetSettings
 import app.allbooks.opds.Entry
 import app.allbooks.opds.Link
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -1226,7 +1227,7 @@ private fun BlockContent(
 }
 
 /** Екран читання: заголовки й абзаци списком, A- / A+ — розмір шрифту. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, FlowPreview::class)
 @Composable
 fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> Unit) {
     val context = LocalContext.current
