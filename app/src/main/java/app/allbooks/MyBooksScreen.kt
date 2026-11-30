@@ -75,11 +75,14 @@ fun MyBooksScreen(
         loadJob?.cancel()
         enrichJob?.cancel()
         loadJob = scope.launch {
+            // Власне завдання — через coroutineContext: локальна змінна
+            // ще не ініціалізована всередині власного launch {}.
+            val self = coroutineContext[Job]
             try {
                 loading = true
                 val loaded = withContext(Dispatchers.IO) { MyBooks.list(context, settings, s) }
                 books = loaded
-                loading = false
+                if (loadJob == self) loading = false
                 // Метадані — у фоні, по мірі готовності: список уже на екрані
                 // з іменами файлів, назви й автори підставляються потім.
                 enrichJob = scope.launch {
@@ -96,7 +99,10 @@ fun MyBooksScreen(
                     }
                 }
             } finally {
-                loading = false
+                // Скасоване старе завдання не повинно гасити індикатор
+                // нового: його finally спрацьовує вже після loading = true
+                // нового завдання, і список з'являвся без індикатора.
+                if (loadJob == self) loading = false
             }
         }
     }
