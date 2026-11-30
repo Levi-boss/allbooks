@@ -6,12 +6,11 @@
 
 OPDS client for Android · OPDS-клієнт для Android · OPDS-клиент для Android
 
-<p align="center">
-  <img src="docs/screenshots/01-catalogs.jpg" width="180" alt="Catalogs" />
-  <img src="docs/screenshots/07-book.jpg" width="180" alt="Book" />
-  <img src="docs/screenshots/08-reader.jpg" width="180" alt="Reader" />
-  <img src="docs/screenshots/04-my-books.jpg" width="180" alt="My books" />
-</p>
+**[Завантажити APK / Download APK / Скачать APK](https://github.com/Levi-boss/allbooks/releases/latest)** · Android 7.0+ (API 24)
+
+| Каталоги / Catalogs | Книга / Book | Читалка / Reader | Мої книги / My books |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/screenshots/01-catalogs.jpg" width="160" alt="Catalogs" /> | <img src="docs/screenshots/07-book.jpg" width="160" alt="Book" /> | <img src="docs/screenshots/08-reader.jpg" width="160" alt="Reader" /> | <img src="docs/screenshots/04-my-books.jpg" width="160" alt="My books" /> |
 
 ---
 
@@ -21,7 +20,12 @@ OPDS-клієнт для Android: каталоги електронних кни
 
 Підтримує Flibusta, CoolLib, unglue.it і власні OPDS-каталоги (з логіном/паролем за потреби).
 
+Коротко: пошук у кількох каталогах, завантаження, читання FB2 / FB2.ZIP / EPUB / TXT, підписки на новинки, проксі та DoH.
+
 ### Можливості
+
+<details>
+<summary>Усі можливості: каталоги, читалка, підписки, мережа та оформлення</summary>
 
 - **Каталоги OPDS** — перегляд стрічок, пошук у каталозі та глобальний пошук одразу по кількох джерелах
 - **Власні каталоги** — додавання URL через меню «+ Додати каталог», опційна авторизація
@@ -35,7 +39,12 @@ OPDS-клієнт для Android: каталоги електронних кни
 - **Тема** — системна / світла / темна, чорна AMOLED, Material You (динамічні кольори)
 - **Мови інтерфейсу** — українська, англійська, російська
 
+</details>
+
 ### Скріншоти
+
+<details>
+<summary>Показати 10 скріншотів, зокрема список книг і сітку обкладинок</summary>
 
 | Головний екран | Меню | Каталог |
 |:---:|:---:|:---:|
@@ -53,12 +62,17 @@ OPDS-клієнт для Android: каталоги електронних кни
 |:---:|:---:|
 | ![Список](docs/screenshots/feed-list.jpg) | ![Сітка](docs/screenshots/feed-grid.jpg) |
 
+</details>
+
 ### Вимоги
 
 - Android 7.0+ (API 24)
 - Дозволи: інтернет; на Android 13+ — сповіщення; до Android 12 включно — доступ до сховища (далі — вибір папки через файловий менеджер)
 
 ### Збірка
+
+<details>
+<summary>JDK 17, Android SDK, команди збірки та підпис CI</summary>
 
 Потрібні JDK 17 і Android SDK.
 
@@ -84,7 +98,12 @@ gradle assembleDebug
 
 Локально: змінні середовища `KEYSTORE_FILE` і `KEYSTORE_PASSWORD`.
 
+</details>
+
 ### Структура проєкту
+
+<details>
+<summary>Файли застосунку, OPDS-парсер і мережевий шар</summary>
 
 ```
 app/
@@ -119,7 +138,12 @@ app/
 docs/screenshots/        # скріншоти для README
 ```
 
+</details>
+
 ### Бібліотеки
+
+<details>
+<summary>Compose, Material 3, OkHttp, Coil, Room, Coroutines і kxml2</summary>
 
 - Jetpack Compose + Material 3
 - OkHttp (+ DNS over HTTPS)
@@ -130,7 +154,12 @@ docs/screenshots/        # скріншоти для README
 
 Сторонніх «важких» читалок немає: FB2/EPUB розбираються власним кодом (XmlPullParser).
 
+</details>
+
 ### Каталоги за замовчуванням
+
+<details>
+<summary>Flibusta, CoolLib, unglue.it і додавання власних каталогів</summary>
 
 | Назва | Примітка |
 |-------|----------|
@@ -139,6 +168,8 @@ docs/screenshots/        # скріншоти для README
 | [unglue.it](https://unglue.it/api/opds/) | Вільні ліцензії |
 
 Інші джерела — через меню «+ Додати каталог».
+
+</details>
 
 ### Ліцензія
 
@@ -152,6 +183,9 @@ docs/screenshots/        # скріншоти для README
 ---
 
 ## English
+
+<details>
+<summary>Read the full English documentation: features, screenshots, requirements and build</summary>
 
 OPDS client for Android: ebook catalogs, downloads, a built-in reader, and subscriptions.
 
@@ -285,9 +319,14 @@ Third-party catalogs have their own terms; this app is only an OPDS client.
 
 [Issues](https://github.com/Levi-boss/allbooks/issues). Settings include “Share logs” (no passwords).
 
+</details>
+
 ---
 
 ## Русский
+
+<details>
+<summary>Полная документация: возможности, скриншоты, требования и сборка</summary>
 
 OPDS-клиент для Android: каталоги электронных книг, загрузки, встроенная читалка и подписки.
 
@@ -420,3 +459,5 @@ docs/screenshots/        # скриншоты для README
 ### Обратная связь
 
 [Issues](https://github.com/Levi-boss/allbooks/issues). В настройках приложения есть «Поделиться логами» (без паролей).
+
+</details>
