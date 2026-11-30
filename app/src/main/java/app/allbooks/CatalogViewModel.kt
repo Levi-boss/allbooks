@@ -212,18 +212,12 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Наступна сторінка стрічки («Далі»): замінює верхній крок стека,
-     * а не додає новий. Інакше після 10 сторінок «Назад» треба тиснути
-     * 10 разів, щоб вийти з розділу.
+     * Наступна сторінка стрічки («Далі»): додає новий крок у стек,
+     * щоб «Назад» повертав на попередню сторінку, а не додому.
+     * Сторінка лишається в кеші кроку, тож повернення — без мережі.
      */
     fun openNextPage(url: String) {
-        if (navStack.isEmpty()) {
-            openUrl(url)
-            return
-        }
-        navStack = navStack.dropLast(1) +
-            NavEntry(listOf(url), _currentCatalog.value, nextNavId++)
-        loadTop()
+        openUrl(url)
     }
 
     /** Відкрити підписку: нові книги показати, мітки «НОВЕ» скинути. */
