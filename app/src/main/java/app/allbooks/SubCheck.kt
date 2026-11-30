@@ -180,13 +180,15 @@ object SubCheck {
         }
         // Сповіщати лише про знайдене в цьому запуску: мітки «НОВЕ»
         // накопичуються, інакше те саме сповіщення повторюється щодня.
-        val freshSubs = results.filter { it.second.isNotEmpty() }.map { it.first }
+        val freshSubs = results.filter { it.second.isNotEmpty() }
         if (settings.notifyNewBooks && freshSubs.isNotEmpty()) {
             showNotification(context, s, freshSubs)
         }
     }
 
-    private fun showNotification(context: Context, s: AppStrings, fresh: List<Subscription>) {
+    private fun showNotification(
+        context: Context, s: AppStrings, fresh: List<Pair<Subscription, List<Entry>>>
+    ) {
         // Без дозволу на сповіщення (Android 13+) — мовчки пропускаємо.
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(
@@ -203,10 +205,12 @@ object SubCheck {
                 NotificationChannel(CHANNEL_ID, s.notifyTitle, NotificationManager.IMPORTANCE_DEFAULT)
             )
         }
-        val total = fresh.sumOf { it.newIds.size }
-        val lines = fresh.take(5).joinToString("\n") { sub ->
+        // Рахуємо лише знайдене в цьому запуску: newIds накопичуються,
+        // інакше сповіщення показувало б старі непрочитані «НОВЕ».
+        val total = fresh.sumOf { it.second.size }
+        val lines = fresh.take(5).joinToString("\n") { (sub, entries) ->
             val kind = if (sub.type == "series") s.series else s.author
-            "$kind: ${sub.name} — ${sub.newIds.size}"
+            "$kind: ${sub.name} — ${entries.size}"
         }
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP

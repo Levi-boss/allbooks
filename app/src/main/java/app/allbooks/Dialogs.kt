@@ -19,13 +19,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import app.allbooks.net.ProxyMode
 
 @Composable
 fun CatalogDialog(
     s: AppStrings,
     initial: Catalog?,
-    proxyMode: ProxyMode,
     onDismiss: () -> Unit,
     onSave: (String, String, String, String) -> Unit
 ) {
@@ -67,7 +65,7 @@ fun CatalogDialog(
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
                 )
-                if (pass.isNotBlank() && httpPasswordWarning(url, proxyMode)) {
+                if (pass.isNotBlank() && httpPasswordWarning(url)) {
                     Text(
                         s.authHttpWarning,
                         style = MaterialTheme.typography.bodySmall,

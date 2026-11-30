@@ -76,6 +76,7 @@ import app.allbooks.net.NetSettings
 import app.allbooks.opds.Entry
 import app.allbooks.opds.Link
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.xmlpull.v1.XmlPullParser
@@ -1360,6 +1361,16 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
         }
     }
 
+    // Режим прокрутки: позиція зберігається під час читання, а не лише
+    // при виході — onDispose при згортанні не викликається, і вбитий
+    // системою застосунок губив прогрес.
+    LaunchedEffect(listState, paged) {
+        if (paged) return@LaunchedEffect
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .debounce(500)
+            .collect { savePosition() }
+    }
+
     LaunchedEffect(book) {
         val parsed = Reader.load(context, book)
         if (parsed == null || parsed.blocks.isEmpty()) {
@@ -1540,7 +1551,7 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                                     Box(
                                         Modifier
                                             .fillMaxSize()
-                                            .pointerInput(pageIndex) {
+                                            .pointerInput(pageIndex, pageList.size) {
                                                 detectTapGestures { offset ->
                                                     val w = size.width
                                                     val total = pageList.size

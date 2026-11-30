@@ -6,10 +6,12 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
@@ -23,10 +25,28 @@ class SubCheckJobService : JobService() {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var job: Job? = null
 
+    companion object {
+        // Найдовше чекати автозавантаження після перевірки.
+        private const val MAX_WAIT_MS = 10 * 60 * 1000L
+    }
+
     override fun onStartJob(params: JobParameters): Boolean {
         job = scope.launch {
             try {
                 SubCheck.run(applicationContext)
+                // Автозавантаження (OkHttp/SAF) — асинхронні: run() повертається
+                // одразу після постановки в чергу. Чекаємо їх завершення,
+                // інакше jobFinished дозволяє системі вбити процес посеред
+                // книги. DownloadManager-завантаження чекати не треба:
+                // їх веде системна служба, а не наш процес.
+                val started = System.currentTimeMillis()
+                while (Downloads.hasActiveDownloads() &&
+                    System.currentTimeMillis() - started < MAX_WAIT_MS
+                ) {
+                    delay(1000)
+                }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 AppLog.d("SubCheckJob failed: ${e.message}")
             } finally {

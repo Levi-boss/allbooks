@@ -56,6 +56,7 @@ fun MyBooksScreen(
     var loading by remember { mutableStateOf(true) }
     var toDelete by remember { mutableStateOf<MyBook?>(null) }
     var enrichJob by remember { mutableStateOf<Job?>(null) }
+    var loadJob by remember { mutableStateOf<Job?>(null) }
 
     // Групування за серіями (3.3): серія вже є в метаданих з кроку 4.
     // Книги однієї серії йдуть разом із заголовком (за алфавітом серій),
@@ -68,26 +69,34 @@ fun MyBooksScreen(
     }
 
     fun reload() {
+        // Обидва завдання скасовуємо: інакше два швидкі «Оновити»
+        // (або видалення під час завантаження) дають два списки,
+        // і старіший перезаписує свіжіший.
+        loadJob?.cancel()
         enrichJob?.cancel()
-        scope.launch {
-            loading = true
-            val loaded = withContext(Dispatchers.IO) { MyBooks.list(context, settings, s) }
-            books = loaded
-            loading = false
-            // Метадані — у фоні, по мірі готовності: список уже на екрані
-            // з іменами файлів, назви й автори підставляються потім.
-            enrichJob = scope.launch {
-                var current = loaded
-                for (book in loaded) {
-                    if (!isActive) break
-                    val meta = withContext(Dispatchers.IO) { MyBooks.loadMeta(context, book) }
-                    if (meta != null && isActive) {
-                        current = current.map {
-                            if (it.fileName == book.fileName) it.copy(meta = meta) else it
+        loadJob = scope.launch {
+            try {
+                loading = true
+                val loaded = withContext(Dispatchers.IO) { MyBooks.list(context, settings, s) }
+                books = loaded
+                loading = false
+                // Метадані — у фоні, по мірі готовності: список уже на екрані
+                // з іменами файлів, назви й автори підставляються потім.
+                enrichJob = scope.launch {
+                    var current = loaded
+                    for (book in loaded) {
+                        if (!isActive) break
+                        val meta = withContext(Dispatchers.IO) { MyBooks.loadMeta(context, book) }
+                        if (meta != null && isActive) {
+                            current = current.map {
+                                if (it.fileName == book.fileName) it.copy(meta = meta) else it
+                            }
+                            books = current
                         }
-                        books = current
                     }
                 }
+            } finally {
+                loading = false
             }
         }
     }
