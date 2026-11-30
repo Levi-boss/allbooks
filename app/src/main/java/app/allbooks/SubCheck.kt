@@ -65,7 +65,10 @@ object SubCheck {
     fun checkOne(client: OkHttpClient, sub: Subscription): Pair<Subscription, List<Entry>> {
         val r = Net.fetchFirst(
             client, listOf(sub.url),
-            sub.user.ifBlank { null }, sub.pass.ifBlank { null }
+            sub.user.ifBlank { null }, sub.pass.ifBlank { null },
+            // Пароль — тільки на хост каталогу, що його видав;
+            // старі підписки без нього — на хост самої підписки.
+            authHost = sub.authHost.ifBlank { Uri.parse(sub.url).host }
         )
         val feed = OpdsParser.parse(ByteArrayInputStream(r.bytes), r.url)
         val allIds = feed.entries.map { it.id }.toSet()
