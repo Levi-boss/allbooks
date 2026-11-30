@@ -306,7 +306,8 @@ object Downloads {
         folder: String = "BookMriya",
         settings: NetSettings = NetSettings(),
         safFolderUri: String = "",
-        quiet: Boolean = false
+        quiet: Boolean = false,
+        authHost: String? = null
     ): Boolean {
         val safe = entry.title
             .replace(Regex("[\\\\/:*?\"<>|\\n\\r]+"), " ")
@@ -320,10 +321,21 @@ object Downloads {
             else -> "dm"
         }
         AppLog.d("Download start: $name (${link.format}) via $via")
-        return if (safFolderUri.isNotBlank()) {
-            startSaf(context, link.href, entry.title, name, safFolderUri, user, pass, settings, s, quiet)
+        // Логін/пароль — тільки на той хост, для якого їх видано:
+        // посилання з фіда може вести на чужий хост, а OkHttp знімає
+        // Authorization лише при перенаправленні, не на першому запиті.
+        val (authUser, authPass) = if (authHost != null &&
+            Uri.parse(link.href).host != authHost
+        ) {
+            AppLog.d("Download start: credentials skipped (link host != $authHost)")
+            null to null
         } else {
-            enqueue(context, link.href, entry.title, name, folder, user, pass, s, settings, quiet)
+            user to pass
+        }
+        return if (safFolderUri.isNotBlank()) {
+            startSaf(context, link.href, entry.title, name, safFolderUri, authUser, authPass, settings, s, quiet)
+        } else {
+            enqueue(context, link.href, entry.title, name, folder, authUser, authPass, s, settings, quiet)
         }
     }
 

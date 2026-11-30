@@ -92,8 +92,9 @@ fun SubscriptionsScreen(
                 }
             }
             val updated = results.map { it.first }
-            subs = updated
-            SubscriptionsStore.save(context, updated)
+            val merged = SubCheck.mergeResults(context, subs, updated)
+            subs = merged
+            SubscriptionsStore.save(context, merged)
             results.forEach { (sub, fresh) ->
                 SubCheck.autoDownloadFresh(context, settings, s, sub, fresh)
             }
