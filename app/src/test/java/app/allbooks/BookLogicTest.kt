@@ -10,8 +10,8 @@ import org.junit.Test
 /**
  * Мінімальні unit-тести чистої логіки (без android.*):
  * вибір формату для завантаження, ім'я файлу, розмір.
- * Запуск локально: ./gradlew testDebugUnitTest
- * (CI поки запускає тільки assembleDebug, тому тести там не біжать).
+ * Запуск локально: ./gradlew testDebugUnitTest;
+ * у CI — крок Run unit tests у Build APK.
  */
 class BookLogicTest {
 
