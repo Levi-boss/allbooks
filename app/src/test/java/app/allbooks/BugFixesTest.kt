@@ -222,6 +222,17 @@ class BugFixesTest {
         assertEquals(emptySet<String>(), SubscriptionsStore.decodeIds(null))
     }
 
+    // --- Підозра №8: попередження про пароль по http — і з проксі ---
+
+    @Test
+    fun httpPasswordWarning_httpAlwaysWarns() {
+        assertTrue(httpPasswordWarning("http://flibusta.is/opds"))
+        assertFalse(httpPasswordWarning("https://flibusta.is/opds"))
+        assertFalse(httpPasswordWarning("http://192.168.1.10/opds"))
+        assertFalse(httpPasswordWarning("http://localhost:8080/opds"))
+        assertFalse(httpPasswordWarning("not a url"))
+    }
+
     // --- №20: назва папки — та сама, куди йдуть завантаження ---
 
     @Test
