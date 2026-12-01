@@ -237,16 +237,17 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
      *  Логін/пароль — з каталогу підписки (за її authHost), інакше —
      *  збережені в самій підписці: з головної поточного каталогу нема,
      *  і без цього запит ішов без пароля (401 без діалогу логіна). */
-    fun openSubscription(url: String, ids: Set<String>) {
+    fun openSubscription(url: String, ids: Set<String>): Boolean {
         _newIds.value = ids
         val all = SubscriptionsStore.load(context)
         val sub = all.firstOrNull { it.url == url }
         val cleared = all.map {
             if (it.url == url) it.copy(newIds = emptySet()) else it
         }
-        SubscriptionsStore.save(context, cleared)
+        val saved = SubscriptionsStore.save(context, cleared)
         refreshSubscriptions()
         openUrl(url, sub?.let { catalogForSubscription(it) })
+        return saved
     }
 
     /** Каталог для підписки: власний/вбудований з тим самим хостом, що
@@ -398,28 +399,33 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Зберегти логін/пароль після 401 і перезавантажити стрічку. */
-    fun saveAuth(user: String, pass: String) {
-        val cat = _currentCatalog.value ?: return
+    /** Зберегти логін/пароль після 401 і перезавантажити стрічку.
+     *  False — пароль не зберігся (сховище ключів недоступне):
+     *  діалог лишається відкритим, пароль — у полях. */
+    fun saveAuth(user: String, pass: String): Boolean {
+        val cat = _currentCatalog.value ?: return false
         // Актуальний список зі сховища, а не знімок у пам'яті.
         val custom = CustomStore.load(context)
-        if (custom.any { it.name == cat.name && it.urls == cat.urls }) {
+        val saved = if (custom.any { it.name == cat.name && it.urls == cat.urls }) {
             val updated = cat.copy(user = user, pass = pass)
             val next = custom.map { if (it.name == cat.name && it.urls == cat.urls) updated else it }
+            if (!CustomStore.save(context, next)) return false
             _customCatalogs.value = next
-            CustomStore.save(context, next)
             replaceInStack(cat, updated)
             _currentCatalog.value = updated
+            true
         } else {
             // Пароль — під новим ключем (назва + адреса); старий запис
             // за назвою прибираємо, щоб не лишалося дубля.
             val auth = AuthStore.load(context)
                 .filterKeys { it != cat.name } + (authKey(cat) to (user to pass))
-            AuthStore.save(context, auth)
+            if (!AuthStore.save(context, auth)) return false
+            true
         }
         AppLog.d("Auth saved for ${cat.name}")
         _authRequired.value = false
         loadTop()
+        return saved
     }
 
     fun dismissAuth() {
@@ -448,8 +454,10 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (replaced) mapped else mapped + cat
         } else custom + cat
+        // Спершу диск, потім пам'ять: при невдачі збереження
+        // діалог лишається відкритим, а пароль — у полях.
+        if (!CustomStore.save(context, next)) return null
         _customCatalogs.value = next
-        CustomStore.save(context, next)
         if (old != null) {
             replaceInStack(old, cat)
             if (_currentCatalog.value == old) _currentCatalog.value = cat
@@ -457,10 +465,11 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         return cat
     }
 
-    fun deleteCustomCatalog(c: Catalog) {
+    fun deleteCustomCatalog(c: Catalog): Boolean {
         val next = CustomStore.load(context).filterNot { sameCatalog(it, c) }
+        if (!CustomStore.save(context, next)) return false
         _customCatalogs.value = next
-        CustomStore.save(context, next)
+        return true
     }
 
     // Той самий власний каталог: назва + адреса (пароль у сховищі й
