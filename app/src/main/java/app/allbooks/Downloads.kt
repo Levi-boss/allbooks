@@ -43,6 +43,8 @@ import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.Collections
 
@@ -78,6 +80,35 @@ data class DownloadItem(
 }
 
 object Downloads {
+    /** Максимальний розмір одного завантаження (SEC-05): читалка все одно
+     *  відкидає FB2/TXT понад 48 МБ, а EPUB понад 16 МБ на запис —
+     *  64 МБ вистачає і великим EPUB з картинками, і зупиняє
+     *  безмежне качання з ворожого фіда. */
+    const val MAX_DOWNLOAD_BYTES = 64L * 1024 * 1024
+
+    /** Копіює потік у вихідний, обриваючись при перевищенні ліміту.
+     *  Потоки не закриває — це робить викликач. Кидає IOException
+     *  з переданим повідомленням, щойно скопійовано більше ліміту. */
+    internal fun copyBounded(
+        input: InputStream,
+        out: OutputStream,
+        tooLargeMsg: String,
+        onProgress: (Long) -> Unit
+    ): Long {
+        val buf = ByteArray(8192)
+        var downloaded = 0L
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            downloaded += n
+            if (downloaded > MAX_DOWNLOAD_BYTES) throw IOException(tooLargeMsg)
+            out.write(buf, 0, n)
+            onProgress(downloaded)
+        }
+        out.flush()
+        return downloaded
+    }
+
     private const val PREFS = "allbooks_downloads"
     private const val KEY = "ids"
     // Метадані задачі для повтору: url, назва, ім'я файлу, папка або SAF-адреса,
@@ -632,6 +663,7 @@ object Downloads {
                     if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
                     val body = resp.body ?: throw IOException("empty body")
                     total = body.contentLength()
+                    if (total > MAX_DOWNLOAD_BYTES) throw IOException(s.fileTooLarge)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         val values = ContentValues().apply {
                             put(MediaStore.Downloads.DISPLAY_NAME, name)
@@ -646,19 +678,14 @@ object Downloads {
                         ) ?: throw IOException("MediaStore insert returned null")
                         appContext.contentResolver.openOutputStream(docUri!!)?.use { out ->
                             body.byteStream().use { input ->
-                                val buf = ByteArray(8192)
-                                while (true) {
-                                    val n = input.read(buf)
-                                    if (n < 0) break
-                                    out.write(buf, 0, n)
-                                    downloaded += n
+                                downloaded = copyBounded(input, out, s.fileTooLarge) { d ->
+                                    downloaded = d
                                     val now = System.currentTimeMillis()
                                     if (now - lastSave > 500) {
                                         lastSave = now
                                         saveProgress(DownloadManager.STATUS_RUNNING)
                                     }
                                 }
-                                out.flush()
                             }
                         } ?: throw IOException("cannot open output stream")
                         // Файл докачано — показати його іншим застосункам.
@@ -676,19 +703,14 @@ object Downloads {
                         targetFile = File(dir, name)
                         FileOutputStream(targetFile!!).use { out ->
                             body.byteStream().use { input ->
-                                val buf = ByteArray(8192)
-                                while (true) {
-                                    val n = input.read(buf)
-                                    if (n < 0) break
-                                    out.write(buf, 0, n)
-                                    downloaded += n
+                                downloaded = copyBounded(input, out, s.fileTooLarge) { d ->
+                                    downloaded = d
                                     val now = System.currentTimeMillis()
                                     if (now - lastSave > 500) {
                                         lastSave = now
                                         saveProgress(DownloadManager.STATUS_RUNNING)
                                     }
                                 }
-                                out.flush()
                             }
                         }
                         docUri = FileProvider.getUriForFile(
@@ -786,22 +808,18 @@ object Downloads {
                     if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
                     val body = resp.body ?: throw IOException("empty body")
                     total = body.contentLength()
+                    if (total > MAX_DOWNLOAD_BYTES) throw IOException(s.fileTooLarge)
                     saveProgress(DownloadManager.STATUS_RUNNING)
                     appContext.contentResolver.openOutputStream(docUri)?.use { out ->
                         body.byteStream().use { input ->
-                            val buf = ByteArray(8192)
-                            while (true) {
-                                val n = input.read(buf)
-                                if (n < 0) break
-                                out.write(buf, 0, n)
-                                downloaded += n
+                            downloaded = copyBounded(input, out, s.fileTooLarge) { d ->
+                                downloaded = d
                                 val now = System.currentTimeMillis()
                                 if (now - lastSave > 500) {
                                     lastSave = now
                                     saveProgress(DownloadManager.STATUS_RUNNING)
                                 }
                             }
-                            out.flush()
                         }
                     } ?: throw IOException("cannot open output stream")
                 }

@@ -18,6 +18,8 @@ import org.junit.Test
 import org.kxml2.io.KXmlParser
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -221,6 +223,44 @@ class BugFixesTest {
         assertEquals("", SecretBox.encrypt(""))
         // Старі незашифровані значення читаються як є (сумісність).
         assertEquals("hunter2", SecretBox.decrypt("hunter2"))
+    }
+
+    // --- SEC-05: ліміт розміру завантаження ---
+
+    // Потік, що віддає нулі без виділення пам'яті під весь обсяг.
+    private fun endlessZeros(total: Long) = object : InputStream() {
+        var remaining = total
+        override fun read(): Int = if (remaining-- > 0) 0 else -1
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (remaining <= 0) return -1
+            val n = minOf(len.toLong(), remaining).toInt()
+            remaining -= n
+            return n
+        }
+    }
+
+    @Test
+    fun downloadSizeLimit_abortsOverLimitStream() {
+        val out = ByteArrayOutputStream()
+        var seen = 0L
+        var thrown = false
+        try {
+            Downloads.copyBounded(endlessZeros(Downloads.MAX_DOWNLOAD_BYTES + 1), out, "too large") { seen = it }
+        } catch (e: IOException) {
+            thrown = true
+            assertEquals("too large", e.message)
+        }
+        assertTrue(thrown)
+        // Обрив стався на ліміті, а не наприкінці потоку.
+        assertTrue(seen <= Downloads.MAX_DOWNLOAD_BYTES)
+    }
+
+    @Test
+    fun downloadSizeLimit_exactLimitPasses() {
+        val out = ByteArrayOutputStream()
+        val copied = Downloads.copyBounded(endlessZeros(Downloads.MAX_DOWNLOAD_BYTES), out, "too large") {}
+        assertEquals(Downloads.MAX_DOWNLOAD_BYTES, copied)
+        assertEquals(Downloads.MAX_DOWNLOAD_BYTES, out.size().toLong())
     }
 
     // --- №21: id з комою в підписках ---
