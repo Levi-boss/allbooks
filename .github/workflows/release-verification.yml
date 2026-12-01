@@ -29,17 +29,19 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: android-actions/setup-android@v3
-      - name: Install apksigner
-        run: sdkmanager "build-tools;35.0.0"
       - name: Verify attached APK and update only the verification section
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
         run: |
+          # apksigner comes from the runner's preinstalled build-tools
+          # (same as the Build APK workflow). No setup-android: it tries
+          # to install the obsolete "tools" package and fails.
+          AS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner
+          [ -x "$AS" ] || { echo "::error::no preinstalled build-tools apksigner"; exit 1; }
           python3 .github/scripts/release_verification.py \
             --repo "$GITHUB_REPOSITORY" --release-tag "$RELEASE_TAG" \
-            --apksigner "$ANDROID_HOME/build-tools/35.0.0/apksigner"
+            --apksigner "$AS"
           cat release-verification.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
