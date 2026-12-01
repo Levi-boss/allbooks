@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.3 — 2026-12-01
+
+- Security: if the keystore is unavailable, a catalog or subscription password is no longer saved in plaintext — encryption now fails closed and the app reports "Password not saved: key storage unavailable"
+- Security: OkHttp downloads are capped at 64 MB (checked before the download starts and while it runs; a partial file is deleted). DownloadManager downloads are not capped — Android has no API for that
+- Security: debug builds now use the standard debug key; the release key signs only release builds. CI verifies the release APK against the release fingerprint and requires the debug APK to be signed with a different key
+- My Books: two quick refreshes no longer race (the old task no longer clears the loading indicator)
+- Subscriptions: the background check now waits up to 60 minutes for active downloads (was 10)
+- Tests: 34 unit tests (was 31): SecretBox fails closed without a keystore, download size limit
+
 ## 0.4.2 — 2026-11-30
 
 - Security: catalog login/password is now sent only to the catalog's own host (feed loads, author/series pages, "Next", global search, subscription baseline); a link to a foreign host no longer receives them
