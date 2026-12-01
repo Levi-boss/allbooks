@@ -69,17 +69,26 @@ object CustomStore {
         }
     }
 
-    /** False — пароль не зашифрувався, нічого не записано:
-     *  відкритим текстом пароль не зберігаємо ніколи. */
+    /** False — НОВИЙ пароль не зашифрувався, нічого не записано:
+     *  відкритим текстом пароль не зберігаємо ніколи. Незмінені паролі
+     *  наново не шифруються (SecretBox.seal): збій сховища ключів не
+     *  блокує додавання/видалення інших каталогів. */
     fun save(c: Context, list: List<Catalog>): Boolean {
+        val prefs = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // Збережені значення паролів (як є) за адресою каталогу.
+        val stored = (prefs.getString(KEY, "") ?: "").lines().mapNotNull { line ->
+            val parts = line.split('|')
+            if (parts.size < 2 || parts[0].isBlank()) null
+            else parts[1] to (parts.getOrNull(3) ?: "")
+        }.toMap()
         val lines = ArrayList<String>(list.size)
         for (it in list) {
             val clean = { s: String -> s.replace("|", " ").replace("\n", " ").trim() }
-            val enc = SecretBox.encrypt(it.pass) ?: return false
-            lines += clean(it.name) + "|" + clean(it.urls.first()) + "|" + clean(it.user) + "|" + enc
+            val url = clean(it.urls.first())
+            val enc = SecretBox.seal(it.pass, stored[url]) ?: return false
+            lines += clean(it.name) + "|" + url + "|" + clean(it.user) + "|" + enc
         }
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY, lines.joinToString("\n")).apply()
+        prefs.edit().putString(KEY, lines.joinToString("\n")).apply()
         return true
     }
 }
@@ -104,17 +113,22 @@ object AuthStore {
         return map
     }
 
-    /** False — пароль не зашифрувався, нічого не записано:
-     *  відкритим текстом пароль не зберігаємо ніколи. */
+    /** False — НОВИЙ пароль не зашифрувався, нічого не записано:
+     *  відкритим текстом пароль не зберігаємо ніколи. Незмінені паролі
+     *  наново не шифруються (SecretBox.seal). */
     fun save(c: Context, map: Map<String, Pair<String, String>>): Boolean {
+        val prefs = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val stored = (prefs.getString(KEY, "") ?: "").lines().mapNotNull { line ->
+            val parts = line.split('|')
+            if (parts.size >= 3 && parts[0].isNotBlank()) parts[0] to parts[2] else null
+        }.toMap()
         val lines = ArrayList<String>(map.size)
         for ((name, up) in map) {
             val clean = { s: String -> s.replace("|", " ").replace("\n", " ").trim() }
-            val enc = SecretBox.encrypt(up.second) ?: return false
+            val enc = SecretBox.seal(up.second, stored[clean(name)]) ?: return false
             lines += clean(name) + "|" + clean(up.first) + "|" + enc
         }
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY, lines.joinToString("\n")).apply()
+        prefs.edit().putString(KEY, lines.joinToString("\n")).apply()
         return true
     }
 }

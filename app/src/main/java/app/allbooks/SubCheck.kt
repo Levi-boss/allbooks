@@ -174,7 +174,13 @@ object SubCheck {
             }
         }
         val updated = results.map { it.first }
-        SubscriptionsStore.save(context, mergeResults(context, subs, updated))
+        // Не записали нові відомі id — наступний запуск знову вважатиме
+        // ці книги новими: без сповіщень і автозавантаження, інакше вони
+        // повторюються щоразу (B1). Мітки «НОВЕ» з'являться наступного разу.
+        if (!SubscriptionsStore.save(context, mergeResults(context, subs, updated))) {
+            AppLog.d("SubCheck: subscriptions not saved, skipping notify/autodownload")
+            return
+        }
         results.forEach { (sub, fresh) ->
             autoDownloadFresh(context, settings, s, sub, fresh)
         }

@@ -94,10 +94,14 @@ fun SubscriptionsScreen(
             }
             val updated = results.map { it.first }
             val merged = SubCheck.mergeResults(context, subs, updated)
-            subs = merged
+            // Спершу диск, потім екран (B2): не записалося — екран
+            // показує збережене, автозавантаження не запускаємо (B1).
             if (!SubscriptionsStore.save(context, merged)) {
-                Toast.makeText(context, s.savePasswordFailed, Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, s.subsSaveFailed, Toast.LENGTH_SHORT).show()
+                subs = SubscriptionsStore.load(context)
+                return
             }
+            subs = merged
             results.forEach { (sub, fresh) ->
                 SubCheck.autoDownloadFresh(context, settings, s, sub, fresh)
             }
@@ -185,9 +189,10 @@ fun SubscriptionsScreen(
                         TextButton(onClick = { editing = sub }) { Text(s.edit) }
                         TextButton(onClick = {
                             val rest = subs.filterNot { it.url == sub.url }
-                            subs = rest
-                            if (!SubscriptionsStore.save(context, rest)) {
-                                Toast.makeText(context, s.savePasswordFailed, Toast.LENGTH_SHORT).show()
+                            if (SubscriptionsStore.save(context, rest)) {
+                                subs = rest
+                            } else {
+                                Toast.makeText(context, s.subsSaveFailed, Toast.LENGTH_SHORT).show()
                             }
                         }) { Text(s.unsubscribe) }
                     }
@@ -241,11 +246,13 @@ fun SubscriptionsScreen(
                                 autoDownload = auto
                             ) else it
                         }
-                        subs = updated
-                        if (!SubscriptionsStore.save(context, updated)) {
-                            Toast.makeText(context, s.savePasswordFailed, Toast.LENGTH_SHORT).show()
+                        if (SubscriptionsStore.save(context, updated)) {
+                            subs = updated
+                            editing = null
+                        } else {
+                            // Діалог лишається відкритим: введене не губиться.
+                            Toast.makeText(context, s.subsSaveFailed, Toast.LENGTH_SHORT).show()
                         }
-                        editing = null
                     }) { Text(s.save) }
                 },
                 dismissButton = {

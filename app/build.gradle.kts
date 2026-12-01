@@ -18,6 +18,7 @@ android {
         targetSdk = 35
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "0.4.3"
+        manifestPlaceholders["appLabel"] = "BookMriya"
     }
 
     signingConfigs {
@@ -32,8 +33,14 @@ android {
     }
 
     buildTypes {
-        // Debug тут не налаштовано навмисно: діє стандартний
-        // debug-ключ (SEC-04). Релізний ключ — тільки для релізу.
+        // Debug підписується стандартним debug-ключем (SEC-04), а
+        // релізний ключ — тільки для релізу. Окремий applicationId
+        // (B6): debug-APK з CI ставиться поруч із релізом, а не
+        // конфліктує з ним («пакет конфліктує з наявним»).
+        debug {
+            applicationIdSuffix = ".debug"
+            manifestPlaceholders["appLabel"] = "BookMriya debug"
+        }
         release {
             // Релізний ключ (shared, з секретів CI): той самий, що
             // v0.1.0–v0.4.2, щоб оновлення ставилися без перевстановлення.
@@ -80,4 +87,6 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // XmlPullParser для unit-тестів парсерів читалки (на JVM android.util.Xml нема).
     testImplementation("net.sf.kxml:kxml2:2.3.0")
+    // org.json для unit-тестів імпорту копії (у android.jar — лише заглушки).
+    testImplementation("org.json:json:20240303")
 }

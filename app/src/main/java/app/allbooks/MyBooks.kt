@@ -45,7 +45,9 @@ data class MyBook(
 )
 
 object MyBooks {
-    private const val PROVIDER_AUTHORITY = "app.allbooks.fileprovider"
+    /** Authority FileProvider-а: від applicationId (у debug — з
+     *  суфіксом .debug, B6), як у маніфесті. */
+    fun providerAuthority(c: Context): String = c.packageName + ".fileprovider"
 
     private val BOOK_EXTS = setOf(
         "fb2", "epub", "mobi", "pdf", "txt", "rtf", "djvu", "html", "htm"
@@ -518,7 +520,7 @@ object MyBooks {
     private fun openIntent(context: Context, book: MyBook): Intent? {
         val uri = when {
             book.file != null -> try {
-                FileProvider.getUriForFile(context, PROVIDER_AUTHORITY, book.file)
+                FileProvider.getUriForFile(context, providerAuthority(context), book.file)
             } catch (e: Exception) {
                 null
             }

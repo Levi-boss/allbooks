@@ -69,13 +69,36 @@ object SubscriptionsStore {
                 .replace("%0D", "\r").replace("%25", "%")
         }.toSet()
 
-    /** False — пароль не зашифрувався, нічого не записано:
-     *  відкритим текстом пароль не зберігаємо ніколи. */
+    /** False — НОВИЙ пароль не зашифрувався, нічого не записано:
+     *  відкритим текстом пароль не зберігаємо ніколи. Незмінені паролі
+     *  наново не шифруються (SecretBox.seal), тож збій сховища ключів
+     *  не блокує збереження дат перевірки, видалення і фільтрів (B1, B2). */
     fun save(c: Context, list: List<Subscription>): Boolean {
+        val prefs = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val raw = encode(list, storedPasswords(prefs.getString(KEY, "") ?: ""), SecretBox::seal)
+            ?: return false
+        prefs.edit().putString(KEY, raw).apply()
+        return true
+    }
+
+    /** Збережене на диску значення пароля (як є, без розшифрування) за адресою. */
+    internal fun storedPasswords(raw: String): Map<String, String> =
+        raw.lines().mapNotNull { line ->
+            val parts = line.split('|')
+            if (parts.size < 3 || parts[2].isBlank()) null
+            else parts[2] to (parts.getOrNull(7) ?: "")
+        }.toMap()
+
+    /** Текст для prefs; null — новий пароль не зашифрувався. */
+    internal fun encode(
+        list: List<Subscription>,
+        stored: Map<String, String>,
+        seal: (String, String?) -> String?
+    ): String? {
         val clean = { s: String -> s.replace("|", " ").replace("\n", " ").trim() }
         val lines = ArrayList<String>(list.size)
         for (it in list) {
-            val enc = SecretBox.encrypt(it.pass) ?: return false
+            val enc = seal(it.pass, stored[clean(it.url)]) ?: return null
             lines += listOf(
                 it.type, clean(it.name), clean(it.url),
                 encodeIds(it.knownIds),
@@ -87,8 +110,7 @@ object SubscriptionsStore {
                 clean(it.authHost)
             ).joinToString("|")
         }
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, lines.joinToString("\n")).apply()
-        return true
+        return lines.joinToString("\n")
     }
 
     fun isSubscribed(c: Context, url: String): Boolean =

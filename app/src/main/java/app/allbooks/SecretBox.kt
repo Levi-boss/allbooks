@@ -50,6 +50,30 @@ object SecretBox {
         }
     }
 
+    /** Що записати на місце пароля, коли на диску вже лежить [stored]
+     *  (null — запису ще нема). Пароль не змінився — шифрувати наново не
+     *  треба: зашифроване лишається як є, старе відкрите (з 0.4.2 і
+     *  раніше) пробуємо зашифрувати, а не вийшло — лишаємо те, що вже
+     *  на диску (нового відкритого тексту не пишемо). Так збій сховища
+     *  ключів не ламає збереження решти полів (дати перевірки, видалення
+     *  сусіднього запису, перемикач теми). Null — НОВИЙ пароль не
+     *  зашифрувався: викликач не пише його і повідомляє користувача. */
+    fun seal(plain: String, stored: String?): String? =
+        seal(plain, stored, ::encrypt, ::decrypt)
+
+    internal fun seal(
+        plain: String,
+        stored: String?,
+        encrypt: (String) -> String?,
+        decrypt: (String) -> String
+    ): String? {
+        if (stored != null && decrypt(stored) == plain) {
+            if (stored.isEmpty() || stored.startsWith(PREFIX)) return stored
+            return encrypt(plain) ?: stored
+        }
+        return encrypt(plain)
+    }
+
     fun decrypt(stored: String): String {
         if (!stored.startsWith(PREFIX)) return stored
         return try {
