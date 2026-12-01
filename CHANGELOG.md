@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.5 — 2026-12-01
+
+- Security: downloads with a login/password no longer go through the system DownloadManager — on redirect it forwards the Authorization header to a foreign host. Authenticated downloads now always use OkHttp, which strips Authorization on cross-host redirect; downloads without a password still use DownloadManager
+- Release verification: the post-publish APK check no longer fails — it used setup-android, which tries to install the obsolete "tools" package; apksigner now comes from the runner's preinstalled build-tools
+- Tests: 51 unit tests (was 48): authenticated downloads route to OkHttp
+
 ## 0.4.4 — 2026-12-01
 
 - Passwords: an unchanged catalog or subscription password is no longer re-encrypted — if the keystore is broken, one old password no longer blocks saving the rest; a new or changed password still fails closed and is never written in plaintext
