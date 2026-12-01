@@ -1,0 +1,47 @@
+name: Release APK verification
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Published release tag (rerun after attaching/replacing its APK)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-verification-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  verify-release:
+    runs-on: ubuntu-latest
+    steps:
+      # Use maintained automation, not scripts from a potentially older release tag.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - name: Install apksigner
+        run: sdkmanager "build-tools;35.0.0"
+      - name: Verify attached APK and update only the verification section
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          python3 .github/scripts/release_verification.py \
+            --repo "$GITHUB_REPOSITORY" --release-tag "$RELEASE_TAG" \
+            --apksigner "$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          cat release-verification.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Release-verification
+          path: release-verification.md

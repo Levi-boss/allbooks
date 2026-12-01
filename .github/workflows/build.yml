@@ -24,6 +24,9 @@ jobs:
         with:
           gradle-version: 8.9
 
+      - name: Test release verification automation
+        run: python3 -m unittest discover -s .github/scripts -v
+
       - name: Run unit tests
         run: |
           set -o pipefail
@@ -70,11 +73,13 @@ jobs:
 
       - name: Verify signature
         run: |
+          set -euo pipefail
           AS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner
-          # Реліз — тільки релізним ключем (той самий, що v0.1.0–v0.4.2).
-          OUT=$("$AS" verify --print-certs app/build/outputs/apk/release/app-release.apk)
-          echo "$OUT"
-          echo "$OUT" | grep -q "fd849d9ddaafc62d989dd63d286504e93acbe69b3558b4af4b7d7fe7985757be" || { echo "::error::НЕПРАВИЛЬНИЙ КЛЮЧ ПІДПИСУ: release APK"; exit 1; }
+          # Require v2 + v3 and the existing release certificate; hash this exact APK.
+          python3 .github/scripts/release_verification.py \
+            --apk app/build/outputs/apk/release/app-release.apk \
+            --apksigner "$AS" | tee signature-verification.txt
+          cat release-verification.md >> "$GITHUB_STEP_SUMMARY"
           # Debug — стандартним debug-ключем: підписаний, але НЕ релізним.
           OUT=$("$AS" verify --print-certs app/build/outputs/apk/debug/app-debug.apk)
           echo "$OUT"
@@ -89,3 +94,10 @@ jobs:
         with:
           name: AllBooks-release
           path: app/build/outputs/apk/release/app-release.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AllBooks-release-verification
+          path: |
+            release-verification.md
+            signature-verification.txt
