@@ -22,6 +22,13 @@ class SignatureTest(unittest.TestCase):
     def test_v2_v3_existing_cert(self):
         self.assertEqual(rv.validate_signature(VALID), rv.RELEASE_CERT)
 
+    def test_new_apksigner_scheme_label_from_ci(self):
+        # New build-tools label v3 certificate output differently from 35.0.0.
+        output = VALID.replace("Signer #1 certificate", "V3.0 Signer: certificate")
+        self.assertEqual(rv.validate_signature(output), rv.RELEASE_CERT)
+        with self.assertRaises(ValueError):
+            rv.validate_signature(output.replace(rv.RELEASE_CERT, "0" * 64))
+
     def test_missing_or_false_scheme(self):
         for scheme in (2, 3):
             line = next(l for l in VALID.splitlines() if f"v{scheme} scheme" in l)

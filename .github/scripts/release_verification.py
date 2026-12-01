@@ -22,7 +22,7 @@ def validate_signature(output):
         ):
             raise ValueError(f"Release APK must verify with signature scheme v{scheme}")
     certs = re.findall(
-        r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]{64})$",
+        r"^(?:Signer #\d+|V\d+(?:\.\d+)? Signer):? certificate SHA-256 digest: ([0-9a-fA-F]{64})$",
         output, re.M,
     )
     if [cert.lower() for cert in certs] != [RELEASE_CERT]:
