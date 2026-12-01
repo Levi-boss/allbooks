@@ -182,7 +182,9 @@ object Backup {
                 haveUrls.add(url)
                 addedCatalogs++
             }
-            if (addedCatalogs > 0) CustomStore.save(c, current)
+            if (addedCatalogs > 0 && !CustomStore.save(c, current)) {
+                throw IllegalStateException("CustomStore save failed")
+            }
         }
 
         root.optJSONArray("subscriptions")?.let { arr ->
@@ -210,7 +212,9 @@ object Backup {
                 haveUrls.add(url)
                 addedSubs++
             }
-            if (addedSubs > 0) SubscriptionsStore.save(c, current)
+            if (addedSubs > 0 && !SubscriptionsStore.save(c, current)) {
+                throw IllegalStateException("SubscriptionsStore save failed")
+            }
         }
 
         root.optJSONArray("favourites")?.let { arr ->

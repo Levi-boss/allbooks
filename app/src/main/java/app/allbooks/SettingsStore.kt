@@ -36,13 +36,18 @@ object SettingsStore {
         )
     }
 
-    fun save(c: Context, s: NetSettings) {
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+    /** False — пароль проксі не зашифрувався: решта налаштувань
+     *  записана, старий пароль лишається, а викликач показує помилку.
+     *  Відкритим текстом пароль не зберігаємо ніколи. */
+    fun save(c: Context, s: NetSettings): Boolean {
+        val encPass = SecretBox.encrypt(s.proxyPass)
+        val edit = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString("proxy_mode", s.proxyMode.name)
             .putString("proxy_host", s.proxyHost)
             .putInt("proxy_port", s.proxyPort)
             .putString("proxy_user", s.proxyUser)
-            .putString("proxy_pass", SecretBox.encrypt(s.proxyPass))
+        if (encPass != null) edit.putString("proxy_pass", encPass)
+        edit
             .putBoolean("use_doh", s.useDoh)
             .putString("start_catalog", s.startCatalog)
             .putString("download_folder", s.downloadFolder)
@@ -53,5 +58,6 @@ object SettingsStore {
             .putBoolean("feed_grid", s.feedGrid)
             .putBoolean("amoled", s.amoled)
             .apply()
+        return encPass != null
     }
 }

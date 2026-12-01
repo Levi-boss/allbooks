@@ -69,13 +69,18 @@ object CustomStore {
         }
     }
 
-    fun save(c: Context, list: List<Catalog>) {
-        val raw = list.joinToString("\n") {
+    /** False — пароль не зашифрувався, нічого не записано:
+     *  відкритим текстом пароль не зберігаємо ніколи. */
+    fun save(c: Context, list: List<Catalog>): Boolean {
+        val lines = ArrayList<String>(list.size)
+        for (it in list) {
             val clean = { s: String -> s.replace("|", " ").replace("\n", " ").trim() }
-            clean(it.name) + "|" + clean(it.urls.first()) + "|" + clean(it.user) + "|" + SecretBox.encrypt(it.pass)
+            val enc = SecretBox.encrypt(it.pass) ?: return false
+            lines += clean(it.name) + "|" + clean(it.urls.first()) + "|" + clean(it.user) + "|" + enc
         }
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY, raw).apply()
+            .edit().putString(KEY, lines.joinToString("\n")).apply()
+        return true
     }
 }
 
@@ -99,13 +104,18 @@ object AuthStore {
         return map
     }
 
-    fun save(c: Context, map: Map<String, Pair<String, String>>) {
-        val raw = map.entries.joinToString("\n") { (name, up) ->
+    /** False — пароль не зашифрувався, нічого не записано:
+     *  відкритим текстом пароль не зберігаємо ніколи. */
+    fun save(c: Context, map: Map<String, Pair<String, String>>): Boolean {
+        val lines = ArrayList<String>(map.size)
+        for ((name, up) in map) {
             val clean = { s: String -> s.replace("|", " ").replace("\n", " ").trim() }
-            clean(name) + "|" + clean(up.first) + "|" + SecretBox.encrypt(up.second)
+            val enc = SecretBox.encrypt(up.second) ?: return false
+            lines += clean(name) + "|" + clean(up.first) + "|" + enc
         }
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY, raw).apply()
+            .edit().putString(KEY, lines.joinToString("\n")).apply()
+        return true
     }
 }
 

@@ -69,21 +69,26 @@ object SubscriptionsStore {
                 .replace("%0D", "\r").replace("%25", "%")
         }.toSet()
 
-    fun save(c: Context, list: List<Subscription>) {
+    /** False — пароль не зашифрувався, нічого не записано:
+     *  відкритим текстом пароль не зберігаємо ніколи. */
+    fun save(c: Context, list: List<Subscription>): Boolean {
         val clean = { s: String -> s.replace("|", " ").replace("\n", " ").trim() }
-        val raw = list.joinToString("\n") {
-            listOf(
+        val lines = ArrayList<String>(list.size)
+        for (it in list) {
+            val enc = SecretBox.encrypt(it.pass) ?: return false
+            lines += listOf(
                 it.type, clean(it.name), clean(it.url),
                 encodeIds(it.knownIds),
                 encodeIds(it.newIds),
                 it.lastCheck.toString(),
-                clean(it.user), SecretBox.encrypt(it.pass),
+                clean(it.user), enc,
                 clean(it.includeKeywords), it.preferredFormat ?: "",
                 if (it.autoDownload) "1" else "0",
                 clean(it.authHost)
             ).joinToString("|")
         }
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, raw).apply()
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, lines.joinToString("\n")).apply()
+        return true
     }
 
     fun isSubscribed(c: Context, url: String): Boolean =

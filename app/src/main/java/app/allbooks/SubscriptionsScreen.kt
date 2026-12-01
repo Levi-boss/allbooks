@@ -1,6 +1,7 @@
 package app.allbooks
 
 import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -94,7 +95,9 @@ fun SubscriptionsScreen(
             val updated = results.map { it.first }
             val merged = SubCheck.mergeResults(context, subs, updated)
             subs = merged
-            SubscriptionsStore.save(context, merged)
+            if (!SubscriptionsStore.save(context, merged)) {
+                Toast.makeText(context, s.savePasswordFailed, Toast.LENGTH_SHORT).show()
+            }
             results.forEach { (sub, fresh) ->
                 SubCheck.autoDownloadFresh(context, settings, s, sub, fresh)
             }
@@ -183,7 +186,9 @@ fun SubscriptionsScreen(
                         TextButton(onClick = {
                             val rest = subs.filterNot { it.url == sub.url }
                             subs = rest
-                            SubscriptionsStore.save(context, rest)
+                            if (!SubscriptionsStore.save(context, rest)) {
+                                Toast.makeText(context, s.savePasswordFailed, Toast.LENGTH_SHORT).show()
+                            }
                         }) { Text(s.unsubscribe) }
                     }
                 }
@@ -237,7 +242,9 @@ fun SubscriptionsScreen(
                             ) else it
                         }
                         subs = updated
-                        SubscriptionsStore.save(context, updated)
+                        if (!SubscriptionsStore.save(context, updated)) {
+                            Toast.makeText(context, s.savePasswordFailed, Toast.LENGTH_SHORT).show()
+                        }
                         editing = null
                     }) { Text(s.save) }
                 },

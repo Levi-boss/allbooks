@@ -211,6 +211,18 @@ class BugFixesTest {
         assertTrue(Reader.isEpubTextEntry("OEBPS/chapter"))
     }
 
+    // --- SEC-03: SecretBox не пише пароль відкритим текстом при збої шифрування ---
+
+    @Test
+    fun secretBoxEncryptFailsClosedWithoutKeystore() {
+        // На JVM AndroidKeyStore недоступний: encrypt повертає null,
+        // а не пароль відкритим текстом; порожній пароль — як був.
+        assertNull(SecretBox.encrypt("hunter2"))
+        assertEquals("", SecretBox.encrypt(""))
+        // Старі незашифровані значення читаються як є (сумісність).
+        assertEquals("hunter2", SecretBox.decrypt("hunter2"))
+    }
+
     // --- №21: id з комою в підписках ---
 
     @Test

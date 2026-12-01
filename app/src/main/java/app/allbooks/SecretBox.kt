@@ -35,7 +35,10 @@ object SecretBox {
         return gen.generateKey()
     }
 
-    fun encrypt(plain: String): String {
+    /** Шифрує короткий секрет. Null — шифрування не вдалося
+     *  (сховище ключів недоступне): пароль НЕ зберігаємо відкритим
+     *  текстом, викликач не пише запис і повідомляє користувача. */
+    fun encrypt(plain: String): String? {
         if (plain.isEmpty()) return ""
         return try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -43,8 +46,7 @@ object SecretBox {
             val ct = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
             PREFIX + Base64.encodeToString(cipher.iv + ct, Base64.NO_WRAP)
         } catch (e: Exception) {
-            // Якщо сховище ключів недоступне, краще зберегти як було, ніж втратити пароль.
-            plain
+            null
         }
     }
 

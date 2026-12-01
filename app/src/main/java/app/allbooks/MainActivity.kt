@@ -274,7 +274,9 @@ fun CatalogScreen() {
                 safFolderUri = uri.toString()
             )
             settings = updated
-            SettingsStore.save(context, updated)
+            if (!SettingsStore.save(context, updated)) {
+                Toast.makeText(context, s.savePasswordFailed, Toast.LENGTH_SHORT).show()
+            }
             folderSetupDismissed = true
         }
     }
@@ -329,7 +331,9 @@ fun CatalogScreen() {
             },
             onOpen = { url, ids ->
                 showSubscriptions = false
-                vm.openSubscription(url, ids)
+                if (!vm.openSubscription(url, ids)) {
+                    Toast.makeText(context, s.savePasswordFailed, Toast.LENGTH_SHORT).show()
+                }
             }
         )
         return
@@ -356,7 +360,9 @@ fun CatalogScreen() {
             onLanguageChange = { languagePref = it; LanguageStore.save(context, it) },
             onSettingsChange = {
                 settings = it
-                SettingsStore.save(context, it)
+                if (!SettingsStore.save(context, it)) {
+                    Toast.makeText(context, s.savePasswordFailed, Toast.LENGTH_SHORT).show()
+                }
             },
             onBack = { showSettings = false },
             onDataImported = { vm.reloadAfterImport() }
@@ -385,6 +391,14 @@ fun CatalogScreen() {
                 if (vm.saveCustomCatalog(name, url, user, pass, editingCatalog) != null) {
                     showAdd = false
                     editingCatalog = null
+                } else {
+                    // Null — або закоротка адреса (діалог просто лишається),
+                    // або пароль не зберігся (тоді попереджаємо).
+                    val u = url.trim()
+                    val full = if (u.isNotEmpty() && !u.startsWith("http", ignoreCase = true)) "https://$u" else u
+                    if (full.length > 8) {
+                        Toast.makeText(context, s.savePasswordFailed, Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
         )
@@ -401,7 +415,11 @@ fun CatalogScreen() {
             initialUser = authUser ?: "",
             initialPass = authPass ?: "",
             onDismiss = { vm.dismissAuth() },
-            onSave = { user, pass -> vm.saveAuth(user, pass) }
+            onSave = { user, pass ->
+                if (!vm.saveAuth(user, pass)) {
+                    Toast.makeText(context, s.savePasswordFailed, Toast.LENGTH_SHORT).show()
+                }
+            }
         )
     }
 
@@ -456,7 +474,9 @@ fun CatalogScreen() {
                     val chosen = Downloads.cleanFolderName(folderDraft)
                     val updated = settings.copy(downloadFolder = chosen, folderChosen = true)
                     settings = updated
-                    SettingsStore.save(context, updated)
+                    if (!SettingsStore.save(context, updated)) {
+                        Toast.makeText(context, s.savePasswordFailed, Toast.LENGTH_SHORT).show()
+                    }
                     folderSetupDismissed = true
                 }) { Text(s.save) }
             },
@@ -494,7 +514,10 @@ fun CatalogScreen() {
         // відписка воскрешає підписки, видалені на екрані «Підписки».
         val stored = SubscriptionsStore.load(context)
         if (stored.any { it.url == url }) {
-            SubscriptionsStore.save(context, stored.filterNot { it.url == url })
+            if (!SubscriptionsStore.save(context, stored.filterNot { it.url == url })) {
+                Toast.makeText(context, s.savePasswordFailed, Toast.LENGTH_SHORT).show()
+                return
+            }
             vm.refreshSubscriptions()
             Toast.makeText(context, s.unsubscribed, Toast.LENGTH_SHORT).show()
             return
@@ -520,7 +543,7 @@ fun CatalogScreen() {
                 vm.refreshSubscriptions()
                 return@launch
             }
-            SubscriptionsStore.save(
+            if (!SubscriptionsStore.save(
                 context,
                 current + Subscription(
                     type = type, name = name, url = url,
@@ -530,7 +553,10 @@ fun CatalogScreen() {
                     pass = pass ?: "",
                     authHost = vm.detailAuthHost() ?: ""
                 )
-            )
+            )) {
+                Toast.makeText(context, s.savePasswordFailed, Toast.LENGTH_SHORT).show()
+                return@launch
+            }
             vm.refreshSubscriptions()
             Toast.makeText(context, s.subscribed, Toast.LENGTH_SHORT).show()
           } finally {
@@ -626,7 +652,9 @@ fun CatalogScreen() {
                         IconButton(onClick = {
                             val updated = settings.copy(feedGrid = !settings.feedGrid)
                             settings = updated
-                            SettingsStore.save(context, updated)
+                            if (!SettingsStore.save(context, updated)) {
+                                Toast.makeText(context, s.savePasswordFailed, Toast.LENGTH_SHORT).show()
+                            }
                         }) {
                             Text(
                                 if (settings.feedGrid) "☰" else "▦",
@@ -790,7 +818,11 @@ fun CatalogScreen() {
                             lang = lang,
                             custom = custom,
                             onOpen = { c -> vm.openCatalog(c) },
-                            onDelete = { c -> vm.deleteCustomCatalog(c) },
+                            onDelete = { c ->
+                                if (!vm.deleteCustomCatalog(c)) {
+                                    Toast.makeText(context, s.savePasswordFailed, Toast.LENGTH_SHORT).show()
+                                }
+                            },
                             onEdit = { c -> editingCatalog = c }
                         )
                     }
