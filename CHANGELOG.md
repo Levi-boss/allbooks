@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.4 — 2026-12-01
+
+- Passwords: an unchanged catalog or subscription password is no longer re-encrypted — if the keystore is broken, one old password no longer blocks saving the rest; a new or changed password still fails closed and is never written in plaintext
+- Subscriptions: if saving fails, the background check no longer repeats notifications and auto-downloads for the same books; the Subscriptions screen updates only after a successful save, and the edit dialog stays open on failure
+- Settings: toggling theme, grid or folder no longer re-encrypts an unchanged proxy password, so the password error toast is gone
+- Downloads: the size limit now depends on the format — 64 MB for the built-in reader (fb2, fb2.zip, epub, txt), 1 GB for the rest (PDF, DJVU, CBZ, MOBI…); a file over the limit no longer offers a retry that is bound to fail, and the error shows the limit
+- Backup: a partial import is reported as partial — catalogs or subscriptions that could not be saved are named, the rest is still imported
+- Debug build installs next to the release (package app.allbooks.debug, label "BookMriya debug"); the release keeps app.allbooks, so updates are unaffected
+- Release APK is now signed with v2 and v3 signature schemes (same key, no rotation); CI verifies both schemes and the release certificate, and appends the APK's SHA-256 to the release notes after publishing
+- Tests: 48 unit tests (was 34): unchanged-password seal, per-format download limits, partial backup import
+
 ## 0.4.3 — 2026-12-01
 
 - Security: if the keystore is unavailable, a catalog or subscription password is no longer saved in plaintext — encryption now fails closed and the app reports "Password not saved: key storage unavailable"
