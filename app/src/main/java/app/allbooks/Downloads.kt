@@ -96,6 +96,15 @@ object Downloads {
     fun maxBytesFor(fileName: String): Long =
         if (Reader.supports(fileName)) MAX_DOWNLOAD_BYTES else MAX_OTHER_DOWNLOAD_BYTES
 
+    /** Чи качати через OkHttp, а не системний DownloadManager. DM не знає
+     *  про проксі та DoH застосунку, а головне — при редиректі (301/302/
+     *  303/307) пересилає Authorization чужому хосту: AOSP DownloadThread
+     *  бере Location без перевірки хоста і при повторному запиті додає
+     *  всі збережені заголовки. OkHttp Authorization на чужому хості
+     *  знімає сам, тому з логіном/паролем — тільки через нього. */
+    fun useOkHttp(user: String?, settings: NetSettings): Boolean =
+        !user.isNullOrBlank() || settings.proxyMode != ProxyMode.NONE || settings.useDoh
+
     /** Файл більший за ліміт: повтор не допоможе (canRetry = false). */
     class FileTooLargeException(message: String) : IOException(message)
 
@@ -596,9 +605,7 @@ object Downloads {
 
     private fun enqueue(context: Context, url: String, title: String, name: String, folder: String, user: String?, pass: String?, s: AppStrings, settings: NetSettings = NetSettings(), quiet: Boolean = false): Boolean {
         val cleanFolder = cleanFolderName(folder)
-        // Системний DownloadManager не знає про проксі та DoH застосунку:
-        // з ними качаємо самі через OkHttp і пишемо в загальну папку Завантаження.
-        if (settings.proxyMode != ProxyMode.NONE || settings.useDoh) {
+        if (useOkHttp(user, settings)) {
             return startOkHttp(context, url, title, name, cleanFolder, user, pass, settings, s, quiet)
         }
         return try {
