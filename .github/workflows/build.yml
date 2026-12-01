@@ -71,11 +71,14 @@ jobs:
       - name: Verify signature
         run: |
           AS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner
-          for APK in app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release.apk; do
-            OUT=$("$AS" verify --print-certs "$APK")
-            echo "$OUT"
-            echo "$OUT" | grep -q "fd849d9ddaafc62d989dd63d286504e93acbe69b3558b4af4b7d7fe7985757be" || { echo "::error::НЕПРАВИЛЬНИЙ КЛЮЧ ПІДПИСУ: $APK"; exit 1; }
-          done
+          # Реліз — тільки релізним ключем (той самий, що v0.1.0–v0.4.2).
+          OUT=$("$AS" verify --print-certs app/build/outputs/apk/release/app-release.apk)
+          echo "$OUT"
+          echo "$OUT" | grep -q "fd849d9ddaafc62d989dd63d286504e93acbe69b3558b4af4b7d7fe7985757be" || { echo "::error::НЕПРАВИЛЬНИЙ КЛЮЧ ПІДПИСУ: release APK"; exit 1; }
+          # Debug — стандартним debug-ключем: підписаний, але НЕ релізним.
+          OUT=$("$AS" verify --print-certs app/build/outputs/apk/debug/app-debug.apk)
+          echo "$OUT"
+          if echo "$OUT" | grep -q "fd849d9ddaafc62d989dd63d286504e93acbe69b3558b4af4b7d7fe7985757be"; then echo "::error::DEBUG ПІДПИСАНО РЕЛІЗНИМ КЛЮЧЕМ"; exit 1; fi
 
       - uses: actions/upload-artifact@v4
         with:
