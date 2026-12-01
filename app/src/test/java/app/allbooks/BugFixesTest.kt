@@ -1,6 +1,8 @@
 package app.allbooks
 
 import app.allbooks.net.Net
+import app.allbooks.net.NetSettings
+import app.allbooks.net.ProxyMode
 import app.allbooks.opds.Author
 import app.allbooks.opds.Entry
 import app.allbooks.opds.Link
@@ -291,5 +293,27 @@ class BugFixesTest {
     fun folderName_cleanedLikeDownloads() {
         assertEquals("Книги Фантастика", Downloads.cleanFolderName("Книги/Фантастика"))
         assertEquals("BookMriya", Downloads.cleanFolderName("  "))
+    }
+
+    // --- SEC-01 (залишок): DownloadManager пересилає Authorization
+    // при редиректі чужому хосту — з паролем тільки через OkHttp ---
+
+    @Test
+    fun useOkHttp_plainDownloadWithoutAuth_usesDm() {
+        assertFalse(Downloads.useOkHttp(null, NetSettings()))
+        assertFalse(Downloads.useOkHttp("", NetSettings()))
+        assertFalse(Downloads.useOkHttp("   ", NetSettings()))
+    }
+
+    @Test
+    fun useOkHttp_withCredentials_usesOkHttp() {
+        assertTrue(Downloads.useOkHttp("reader", NetSettings()))
+    }
+
+    @Test
+    fun useOkHttp_proxyOrDoh_usesOkHttp() {
+        assertTrue(Downloads.useOkHttp(null, NetSettings(proxyMode = ProxyMode.HTTP)))
+        assertTrue(Downloads.useOkHttp(null, NetSettings(proxyMode = ProxyMode.SOCKS5)))
+        assertTrue(Downloads.useOkHttp(null, NetSettings(useDoh = true)))
     }
 }
