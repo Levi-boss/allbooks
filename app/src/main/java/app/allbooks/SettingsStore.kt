@@ -36,12 +36,15 @@ object SettingsStore {
         )
     }
 
-    /** False — пароль проксі не зашифрувався: решта налаштувань
+    /** False — НОВИЙ пароль проксі не зашифрувався: решта налаштувань
      *  записана, старий пароль лишається, а викликач показує помилку.
-     *  Відкритим текстом пароль не зберігаємо ніколи. */
+     *  Незмінений пароль наново не шифрується (SecretBox.seal), тож
+     *  перемикач теми чи сітки не показує помилку пароля (B3).
+     *  Відкритим текстом новий пароль не зберігаємо ніколи. */
     fun save(c: Context, s: NetSettings): Boolean {
-        val encPass = SecretBox.encrypt(s.proxyPass)
-        val edit = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        val prefs = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val encPass = SecretBox.seal(s.proxyPass, prefs.getString("proxy_pass", null))
+        val edit = prefs.edit()
             .putString("proxy_mode", s.proxyMode.name)
             .putString("proxy_host", s.proxyHost)
             .putInt("proxy_port", s.proxyPort)

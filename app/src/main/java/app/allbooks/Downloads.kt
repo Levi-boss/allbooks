@@ -80,19 +80,37 @@ data class DownloadItem(
 }
 
 object Downloads {
-    /** Максимальний розмір одного завантаження (SEC-05): читалка все одно
-     *  відкидає FB2/TXT понад 48 МБ, а EPUB понад 16 МБ на запис —
-     *  64 МБ вистачає і великим EPUB з картинками, і зупиняє
-     *  безмежне качання з ворожого фіда. */
+    /** Максимальний розмір одного завантаження формату вбудованої
+     *  читалки (SEC-05): вона все одно відкидає FB2/TXT понад 48 МБ,
+     *  а EPUB понад 16 МБ на запис — 64 МБ вистачає і великим EPUB
+     *  з картинками, і зупиняє безмежне качання з ворожого фіда. */
     const val MAX_DOWNLOAD_BYTES = 64L * 1024 * 1024
 
+    /** Ліміт для решти форматів (PDF, DJVU, комікси…): вони йдуть
+     *  у зовнішню читалку і законно важать сотні МБ. DownloadManager
+     *  (пряма мережа) їх качає без ліміту — тож і з проксі/DoH/SAF
+     *  не ріжемо їх на 64 МБ (B4), лише зупиняємо безмежний потік. */
+    const val MAX_OTHER_DOWNLOAD_BYTES = 1024L * 1024 * 1024
+
+    /** Ліміт розміру для файлу з таким іменем. */
+    fun maxBytesFor(fileName: String): Long =
+        if (Reader.supports(fileName)) MAX_DOWNLOAD_BYTES else MAX_OTHER_DOWNLOAD_BYTES
+
+    /** Файл більший за ліміт: повтор не допоможе (canRetry = false). */
+    class FileTooLargeException(message: String) : IOException(message)
+
+    internal fun tooLargeMessage(s: AppStrings, limit: Long): String =
+        "${s.fileTooLarge} (> ${limit / (1024 * 1024)} ${s.mb})"
+
     /** Копіює потік у вихідний, обриваючись при перевищенні ліміту.
-     *  Потоки не закриває — це робить викликач. Кидає IOException
-     *  з переданим повідомленням, щойно скопійовано більше ліміту. */
+     *  Потоки не закриває — це робить викликач. Кидає
+     *  FileTooLargeException з переданим повідомленням, щойно
+     *  скопійовано більше ліміту. */
     internal fun copyBounded(
         input: InputStream,
         out: OutputStream,
         tooLargeMsg: String,
+        limit: Long = MAX_DOWNLOAD_BYTES,
         onProgress: (Long) -> Unit
     ): Long {
         val buf = ByteArray(8192)
@@ -101,7 +119,7 @@ object Downloads {
             val n = input.read(buf)
             if (n < 0) break
             downloaded += n
-            if (downloaded > MAX_DOWNLOAD_BYTES) throw IOException(tooLargeMsg)
+            if (downloaded > limit) throw FileTooLargeException(tooLargeMsg)
             out.write(buf, 0, n)
             onProgress(downloaded)
         }
@@ -208,6 +226,21 @@ object Downloads {
                 )))
             } catch (e: Exception) {
                 AppLog.d("Room upsert failed: ${e.message}")
+            }
+        }
+    }
+
+    /** Повтор не має сенсу (файл завеликий): стираємо метадані повтору
+     *  (адресу і пароль) — рядок лишається в списку з помилкою, але без
+     *  кнопки «Повторити» (canRetry = hasMeta = false). */
+    private fun markNotRetryable(c: Context, id: Long) {
+        enqueueDb {
+            try {
+                val dao = AppDatabase.get(c).downloadDao()
+                val old = dao.getById(id) ?: return@enqueueDb
+                dao.insertAll(listOf(old.copy(url = "", user = "", passEncrypted = "")))
+            } catch (e: Exception) {
+                AppLog.d("Room update failed: ${e.message}")
             }
         }
     }
@@ -476,7 +509,7 @@ object Downloads {
                                     val uri = Uri.parse(item.safDocUri)
                                     if (uri.authority == "media") {
                                         appContext.contentResolver.delete(uri, null, null)
-                                    } else if (uri.authority != "app.allbooks.fileprovider") {
+                                    } else if (uri.authority != MyBooks.providerAuthority(appContext)) {
                                         DocumentsContract.deleteDocument(appContext.contentResolver, uri)
                                     }
                                 } catch (ignored: Exception) {
@@ -537,7 +570,7 @@ object Downloads {
                                 val uri = Uri.parse(row.safDocUri)
                                 if (uri.authority == "media") {
                                     appContext.contentResolver.delete(uri, null, null)
-                                } else if (uri.authority != "app.allbooks.fileprovider") {
+                                } else if (uri.authority != MyBooks.providerAuthority(appContext)) {
                                     DocumentsContract.deleteDocument(appContext.contentResolver, uri)
                                 }
                             } catch (ignored: Exception) {
@@ -643,6 +676,8 @@ object Downloads {
             var targetFile: File? = null
             var lastSave = 0L
             var errorMsg = ""
+            val limit = maxBytesFor(name)
+            val tooLarge = tooLargeMessage(s, limit)
             fun saveProgress(status: Int) {
                 val cur = item.copy(
                     status = status, downloaded = downloaded, total = total,
@@ -663,7 +698,7 @@ object Downloads {
                     if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
                     val body = resp.body ?: throw IOException("empty body")
                     total = body.contentLength()
-                    if (total > MAX_DOWNLOAD_BYTES) throw IOException(s.fileTooLarge)
+                    if (total > limit) throw FileTooLargeException(tooLarge)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         val values = ContentValues().apply {
                             put(MediaStore.Downloads.DISPLAY_NAME, name)
@@ -678,7 +713,7 @@ object Downloads {
                         ) ?: throw IOException("MediaStore insert returned null")
                         appContext.contentResolver.openOutputStream(docUri!!)?.use { out ->
                             body.byteStream().use { input ->
-                                downloaded = copyBounded(input, out, s.fileTooLarge) { d ->
+                                downloaded = copyBounded(input, out, tooLarge, limit) { d ->
                                     downloaded = d
                                     val now = System.currentTimeMillis()
                                     if (now - lastSave > 500) {
@@ -703,7 +738,7 @@ object Downloads {
                         targetFile = File(dir, name)
                         FileOutputStream(targetFile!!).use { out ->
                             body.byteStream().use { input ->
-                                downloaded = copyBounded(input, out, s.fileTooLarge) { d ->
+                                downloaded = copyBounded(input, out, tooLarge, limit) { d ->
                                     downloaded = d
                                     val now = System.currentTimeMillis()
                                     if (now - lastSave > 500) {
@@ -714,7 +749,7 @@ object Downloads {
                             }
                         }
                         docUri = FileProvider.getUriForFile(
-                            appContext, "app.allbooks.fileprovider", targetFile!!
+                            appContext, MyBooks.providerAuthority(appContext), targetFile!!
                         )
                     }
                 }
@@ -730,6 +765,7 @@ object Downloads {
                 }
                 targetFile?.delete()
                 saveProgress(DownloadManager.STATUS_FAILED)
+                if (e is FileTooLargeException) markNotRetryable(appContext, item.id)
             }
                 }
             } finally {
@@ -780,6 +816,8 @@ object Downloads {
             var docUri: Uri? = null
             var lastSave = 0L
             var errorMsg = ""
+            val limit = maxBytesFor(name)
+            val tooLarge = tooLargeMessage(s, limit)
             fun saveProgress(status: Int) {
                 val cur = item.copy(
                     status = status, downloaded = downloaded, total = total,
@@ -808,11 +846,11 @@ object Downloads {
                     if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
                     val body = resp.body ?: throw IOException("empty body")
                     total = body.contentLength()
-                    if (total > MAX_DOWNLOAD_BYTES) throw IOException(s.fileTooLarge)
+                    if (total > limit) throw FileTooLargeException(tooLarge)
                     saveProgress(DownloadManager.STATUS_RUNNING)
                     appContext.contentResolver.openOutputStream(docUri)?.use { out ->
                         body.byteStream().use { input ->
-                            downloaded = copyBounded(input, out, s.fileTooLarge) { d ->
+                            downloaded = copyBounded(input, out, tooLarge, limit) { d ->
                                 downloaded = d
                                 val now = System.currentTimeMillis()
                                 if (now - lastSave > 500) {
@@ -834,6 +872,7 @@ object Downloads {
                     }
                 }
                 saveProgress(DownloadManager.STATUS_FAILED)
+                if (e is FileTooLargeException) markNotRetryable(appContext, item.id)
             }
                 }
             } finally {
@@ -912,7 +951,7 @@ object Downloads {
                         // Звичайний файл у папці Завантаження (OkHttp, старіше
                         // Android 10): FileProvider не видаляє, стираємо файл
                         // напряму за метаданими (папка/ім'я).
-                        "app.allbooks.fileprovider" -> {
+                        MyBooks.providerAuthority(context) -> {
                             File(
                                 Environment.getExternalStoragePublicDirectory(
                                     Environment.DIRECTORY_DOWNLOADS

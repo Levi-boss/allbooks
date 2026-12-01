@@ -515,7 +515,7 @@ fun CatalogScreen() {
         val stored = SubscriptionsStore.load(context)
         if (stored.any { it.url == url }) {
             if (!SubscriptionsStore.save(context, stored.filterNot { it.url == url })) {
-                Toast.makeText(context, s.savePasswordFailed, Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, s.subsSaveFailed, Toast.LENGTH_SHORT).show()
                 return
             }
             vm.refreshSubscriptions()

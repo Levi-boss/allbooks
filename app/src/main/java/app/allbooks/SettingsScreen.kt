@@ -172,7 +172,11 @@ fun SettingsScreen(
                 } else {
                     applyImported(result.first)
                     onDataImported()
-                    Toast.makeText(context, s.backupImported, Toast.LENGTH_LONG).show()
+                    Toast.makeText(
+                        context,
+                        if (result.second.partial) s.backupImportPartial else s.backupImported,
+                        Toast.LENGTH_LONG
+                    ).show()
                 }
             }
         }

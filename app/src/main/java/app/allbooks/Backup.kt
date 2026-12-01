@@ -24,8 +24,43 @@ object Backup {
         val subscriptions: Int,
         val favourites: Int,
         val positions: Int,
-        val bookmarks: Int
-    )
+        val bookmarks: Int,
+        /** Частини, що не записалися ("catalogs", "subscriptions"):
+         *  решту копії все одно імпортовано (B5). */
+        val failed: Set<String> = emptySet()
+    ) {
+        val partial: Boolean get() = failed.isNotEmpty()
+    }
+
+    /** Сховища, куди пише імпорт: окремо від Context, щоб логіку
+     *  імпорту (зокрема частковий збій запису) перевіряли unit-тести. */
+    internal interface Stores {
+        fun loadCatalogs(): List<Catalog>
+        fun saveCatalogs(list: List<Catalog>): Boolean
+        fun loadSubscriptions(): List<Subscription>
+        fun saveSubscriptions(list: List<Subscription>): Boolean
+        fun loadFavourites(): List<Favourite>
+        fun saveFavourites(list: List<Favourite>)
+        fun importReader(
+            positions: Map<String, String>,
+            bookmarks: Map<String, List<ReaderStore.Bookmark>>,
+            lastRead: Pair<String, String>?
+        )
+    }
+
+    private class ContextStores(private val c: Context) : Stores {
+        override fun loadCatalogs() = CustomStore.load(c)
+        override fun saveCatalogs(list: List<Catalog>) = CustomStore.save(c, list)
+        override fun loadSubscriptions() = SubscriptionsStore.load(c)
+        override fun saveSubscriptions(list: List<Subscription>) = SubscriptionsStore.save(c, list)
+        override fun loadFavourites() = FavouritesStore.load(c)
+        override fun saveFavourites(list: List<Favourite>) = FavouritesStore.save(c, list)
+        override fun importReader(
+            positions: Map<String, String>,
+            bookmarks: Map<String, List<ReaderStore.Bookmark>>,
+            lastRead: Pair<String, String>?
+        ) = ReaderStore.importReader(c, positions, bookmarks, lastRead)
+    }
 
     /** JSON-текст копії поточного стану. */
     fun export(c: Context): String {
@@ -161,15 +196,21 @@ object Backup {
         }
 
     /** Каталоги, підписки, закладки і читалка з копії. Те, чого ще нема, —
-     * додається; позиції і закладки читалки імпортовані перемагають. */
-    fun importData(c: Context, json: String): ImportResult {
+     * додається; позиції і закладки читалки імпортовані перемагають.
+     * Не записалися каталоги чи підписки — решта все одно імпортується,
+     * а результат каже, що саме не вдалося (ImportResult.failed). */
+    fun importData(c: Context, json: String): ImportResult =
+        importData(json, ContextStores(c))
+
+    internal fun importData(json: String, stores: Stores): ImportResult {
         val root = parseRoot(json)
+        val failed = mutableSetOf<String>()
         var addedCatalogs = 0
         var addedSubs = 0
         var addedFavs = 0
 
         root.optJSONArray("catalogs")?.let { arr ->
-            val current = CustomStore.load(c).toMutableList()
+            val current = stores.loadCatalogs().toMutableList()
             val haveUrls = current.map { it.urls.firstOrNull() ?: "" }.toMutableSet()
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
@@ -182,13 +223,14 @@ object Backup {
                 haveUrls.add(url)
                 addedCatalogs++
             }
-            if (addedCatalogs > 0 && !CustomStore.save(c, current)) {
-                throw IllegalStateException("CustomStore save failed")
+            if (addedCatalogs > 0 && !stores.saveCatalogs(current)) {
+                failed += "catalogs"
+                addedCatalogs = 0
             }
         }
 
         root.optJSONArray("subscriptions")?.let { arr ->
-            val current = SubscriptionsStore.load(c).toMutableList()
+            val current = stores.loadSubscriptions().toMutableList()
             val haveUrls = current.map { it.url }.toMutableSet()
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
@@ -212,13 +254,14 @@ object Backup {
                 haveUrls.add(url)
                 addedSubs++
             }
-            if (addedSubs > 0 && !SubscriptionsStore.save(c, current)) {
-                throw IllegalStateException("SubscriptionsStore save failed")
+            if (addedSubs > 0 && !stores.saveSubscriptions(current)) {
+                failed += "subscriptions"
+                addedSubs = 0
             }
         }
 
         root.optJSONArray("favourites")?.let { arr ->
-            val current = FavouritesStore.load(c).toMutableList()
+            val current = stores.loadFavourites().toMutableList()
             val haveIds = current.map { it.entry.id }.toMutableSet()
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
@@ -264,7 +307,7 @@ object Backup {
                 haveIds.add(id)
                 addedFavs++
             }
-            if (addedFavs > 0) FavouritesStore.save(c, current)
+            if (addedFavs > 0) stores.saveFavourites(current)
         }
 
         var positions = 0
@@ -312,11 +355,11 @@ object Backup {
                 if (file.isBlank() || name.isBlank()) null else file to name
             }
             if (pos.isNotEmpty() || marks.isNotEmpty() || lastRead != null) {
-                ReaderStore.importReader(c, pos, marks, lastRead)
+                stores.importReader(pos, marks, lastRead)
             }
         }
 
-        return ImportResult(addedCatalogs, addedSubs, addedFavs, positions, bookmarks)
+        return ImportResult(addedCatalogs, addedSubs, addedFavs, positions, bookmarks, failed)
     }
 
     /** Ключі позицій читалки в копії: прокрутка (pos_) і сторінки (page_).
