@@ -47,3 +47,9 @@ Thumbs.db
 
 # Kotlin
 .kotlin/
+
+# Python release automation
+__pycache__/
+*.pyc
+release-verification.md
+signature-verification.txt

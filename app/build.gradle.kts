@@ -28,6 +28,9 @@ android {
                 storePassword = ksPass
                 keyAlias = "allbooks"
                 keyPassword = ksPass
+                // API 24–27 use v2; API 28+ can use v3 with the same key.
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }
