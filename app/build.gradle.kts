@@ -32,12 +32,12 @@ android {
     }
 
     buildTypes {
-        debug {
-            signingConfigs.findByName("shared")?.let { signingConfig = it }
-        }
+        // Debug тут не налаштовано навмисно: діє стандартний
+        // debug-ключ (SEC-04). Релізний ключ — тільки для релізу.
         release {
-            // Той самий ключ, що й у debug (shared); без секретів у CI
-            // реліз просто лишається непідписаним.
+            // Релізний ключ (shared, з секретів CI): той самий, що
+            // v0.1.0–v0.4.2, щоб оновлення ставилися без перевстановлення.
+            // Без секретів у CI реліз просто лишається непідписаним.
             signingConfigs.findByName("shared")?.let { signingConfig = it }
             isMinifyEnabled = true
             isShrinkResources = true
