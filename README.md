@@ -8,6 +8,8 @@ OPDS client for Android · OPDS-клієнт для Android · OPDS-клиент
 
 **[Завантажити APK / Download APK / Скачать APK](https://github.com/Levi-boss/allbooks/releases/latest)** · Android 7.0+ (API 24)
 
+**[Privacy Policy](PRIVACY.md)** · **[Changelog](CHANGELOG.md)**
+
 | Каталоги / Catalogs | Книга / Book | Читалка / Reader | Мої книги / My books |
 |:---:|:---:|:---:|:---:|
 | <img src="docs/screenshots/01-catalogs.jpg" width="160" alt="Catalogs" /> | <img src="docs/screenshots/07-book.jpg" width="160" alt="Book" /> | <img src="docs/screenshots/08-reader.jpg" width="160" alt="Reader" /> | <img src="docs/screenshots/04-my-books.jpg" width="160" alt="My books" /> |
@@ -29,7 +31,7 @@ OPDS-клієнт для Android: каталоги електронних кни
 
 - **Каталоги OPDS** — перегляд стрічок, пошук у каталозі та глобальний пошук одразу по кількох джерелах
 - **Власні каталоги** — додавання URL через меню «+ Додати каталог», опційна авторизація
-- **Завантаження** — через системний DownloadManager або у вибрану папку (SAF); з проксі/DoH — через OkHttp
+- **Завантаження** — з логіном/паролем, з проксі/DoH або у вибрану папку (SAF) — через OkHttp; без авторизації і без проксі/DoH — через системний DownloadManager
 - **Мої книги** — список завантажених файлів, сітка обкладинок, відкриття зовнішньою читалкою або вбудованою; «Продовжити читання»
 - **Вбудована читалка** — FB2, FB2.ZIP, EPUB, TXT; режими прокрутки і сторінок, розмір шрифту (A−/A+) та пам’ять позиції, закладки, зміст, виноски FB2, нічний режим і E-Ink
 - **Вибране** — книги й автори з каталогів
@@ -87,7 +89,7 @@ gradle assembleDebug
 # app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Підписані debug- і release-збірки через GitHub Actions (`Build APK`) з’являються в Artifacts після push у `main` і для pull request.
+Підписані debug- і release-збірки через GitHub Actions (`Build APK`) з’являються в Artifacts після push у `main` і для pull request. Pull request із форків не мають доступу до секретів підписування, тому збірка зупиняється на кроці підготовки ключа і APK-артефакти для них не створюються.
 
 #### Секрети CI для підпису
 
@@ -114,7 +116,7 @@ app/
     FeedCards.kt         # картки стрічки і книг
     HomeList.kt          # головний список каталогів
     Dialogs.kt           # діалоги (каталог, авторизація)
-    Downloads.kt         # завантаження DM + SAF + OkHttp (проксі)
+    Downloads.kt         # завантаження DM + SAF + OkHttp (з логіном/паролем, проксі, DoH — через OkHttp)
     DownloadsScreen.kt   # екран завантажень
     RoomDb.kt            # база завантажень (Room)
     Reader.kt            # вбудована читалка FB2/EPUB/TXT
@@ -135,6 +137,8 @@ app/
     opds/                # моделі та парсер OPDS/Atom
     net/                 # OkHttp, проксі, DoH
 .github/workflows/build.yml
+.github/workflows/release-verification.yml  # перевірка APK після публікації релізу
+.github/scripts/release_verification.py    # перевірка підпису (v2+v3) і SHA-256 релізного APK
 docs/screenshots/        # скріншоти для README
 ```
 
@@ -195,7 +199,7 @@ Supports Flibusta, CoolLib, unglue.it, and custom OPDS catalogs (optional login/
 
 - **OPDS catalogs** — browse feeds, in-catalog search, and global search across several sources
 - **Custom catalogs** — add a URL from the “+ Add catalog” menu, optional authentication
-- **Downloads** — system DownloadManager or a user-picked folder (SAF); with proxy/DoH — via OkHttp
+- **Downloads** — with a login/password, with proxy/DoH, or into a user-picked folder (SAF) — via OkHttp; without authentication and without proxy/DoH — via the system DownloadManager
 - **My books** — local library, cover grid, open with an external reader or the built-in one; “Continue reading”
 - **Built-in reader** — FB2, FB2.ZIP, EPUB, TXT; scroll and paged modes, font size (A−/A+) and last position, bookmarks, table of contents, FB2 footnotes, night mode and E-Ink
 - **Favourites** — books and authors from catalogs
@@ -243,7 +247,7 @@ gradle assembleDebug
 # app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Signed debug and release builds from GitHub Actions (`Build APK`) appear under Artifacts after a push to `main` and for pull requests.
+Signed debug and release builds from GitHub Actions (`Build APK`) appear under Artifacts after a push to `main` and for pull requests. Pull requests from forks have no access to the signing secrets, so the build stops at the signing-key step and no APK artifacts are produced for them.
 
 #### CI signing secrets
 
@@ -265,7 +269,7 @@ app/
     FeedCards.kt         # feed and book cards
     HomeList.kt          # home catalog list
     Dialogs.kt           # dialogs (catalog, auth)
-    Downloads.kt         # DM + SAF + OkHttp (proxy) downloads
+    Downloads.kt         # DM + SAF + OkHttp downloads (login/password, proxy, DoH go via OkHttp)
     DownloadsScreen.kt   # downloads screen
     RoomDb.kt            # downloads database (Room)
     Reader.kt            # built-in FB2/EPUB/TXT reader
@@ -286,6 +290,8 @@ app/
     opds/                # OPDS/Atom models and parser
     net/                 # OkHttp, proxy, DoH
 .github/workflows/build.yml
+.github/workflows/release-verification.yml  # verifies the APK after a release is published
+.github/scripts/release_verification.py    # signature (v2+v3) and SHA-256 check of the release APK
 docs/screenshots/        # README screenshots
 ```
 
@@ -336,7 +342,7 @@ OPDS-клиент для Android: каталоги электронных кни
 
 - **Каталоги OPDS** — ленты, поиск в каталоге и глобальный поиск сразу по нескольким источникам
 - **Свои каталоги** — добавление URL через меню «+ Добавить каталог», опциональная авторизация
-- **Загрузки** — системный DownloadManager или выбранная папка (SAF); с прокси/DoH — через OkHttp
+- **Загрузки** — с логином/паролем, с прокси/DoH или в выбранную папку (SAF) — через OkHttp; без авторизации и без прокси/DoH — через системный DownloadManager
 - **Мои книги** — список загруженных файлов, сетка обложек, открытие внешней или встроенной читалкой; «Продолжить чтение»
 - **Встроенная читалка** — FB2, FB2.ZIP, EPUB, TXT; режимы прокрутки и страниц, размер шрифта (A−/A+) и запоминание позиции, закладки, содержание, сноски FB2, ночной режим и E-Ink
 - **Избранное** — книги и авторы из каталогов
@@ -384,7 +390,7 @@ gradle assembleDebug
 # app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Подписанные debug- и release-сборки через GitHub Actions (`Build APK`) появляются в Artifacts после push в `main` и для pull request.
+Подписанные debug- и release-сборки через GitHub Actions (`Build APK`) появляются в Artifacts после push в `main` и для pull request. Pull request из форков не имеют доступа к секретам подписывания, поэтому сборка останавливается на шаге подготовки ключа и APK-артефакты для них не создаются.
 
 #### Секреты CI для подписи
 
@@ -406,7 +412,7 @@ app/
     FeedCards.kt         # карточки ленты и книг
     HomeList.kt          # главный список каталогов
     Dialogs.kt           # диалоги (каталог, авторизация)
-    Downloads.kt         # загрузки DM + SAF + OkHttp (прокси)
+    Downloads.kt         # загрузки DM + SAF + OkHttp (с логином/паролем, прокси, DoH — через OkHttp)
     DownloadsScreen.kt   # экран загрузок
     RoomDb.kt            # база загрузок (Room)
     Reader.kt            # встроенная читалка FB2/EPUB/TXT
@@ -427,6 +433,8 @@ app/
     opds/                # модели и парсер OPDS/Atom
     net/                 # OkHttp, прокси, DoH
 .github/workflows/build.yml
+.github/workflows/release-verification.yml  # проверка APK после публикации релиза
+.github/scripts/release_verification.py    # проверка подписи (v2+v3) и SHA-256 релизного APK
 docs/screenshots/        # скриншоты для README
 ```
 
