@@ -8,6 +8,23 @@ plugins {
 val ksFile: String? = System.getenv("KEYSTORE_FILE")
 val ksPass: String? = System.getenv("KEYSTORE_PASSWORD")
 
+// Єдине джерело версії продукту. versionCode детермінований:
+// major * 10000 + minor * 100 + patch (0.4.8 -> 408), тож локальна збірка
+// й CI дають однаковий номер, а наступний реліз гарантовано більший.
+val appVersionName = "0.4.8"
+
+fun versionCodeOf(name: String): Int {
+    val parts = name.trim().split(".")
+    require(parts.size == 3) { "versionName must be MAJOR.MINOR.PATCH, got '$name'" }
+    val numbers = parts.map {
+        it.toIntOrNull() ?: error("versionName part is not a number: '$it' in '$name'")
+    }
+    require(numbers[0] in 0..99 && numbers[1] in 0..99 && numbers[2] in 0..99) {
+        "versionName parts must be 0..99, got '$name'"
+    }
+    return numbers[0] * 10000 + numbers[1] * 100 + numbers[2]
+}
+
 android {
     namespace = "app.allbooks"
     compileSdk = 35
@@ -16,8 +33,8 @@ android {
         applicationId = "app.allbooks"
         minSdk = 24
         targetSdk = 35
-        versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
-        versionName = "0.4.8"
+        versionCode = versionCodeOf(appVersionName)
+        versionName = appVersionName
         manifestPlaceholders["appLabel"] = "BookMriya"
     }
 

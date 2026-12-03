@@ -5,8 +5,9 @@ The release key stays unchanged. `shared` signs release builds with v2 (Android
 v3 does not rotate the key or create a proof-of-rotation lineage.
 
 1. Wait for **Build APK** on the intended commit to pass. Download
-   **AllBooks-release** and extract `app-release.apk`. Do not rebuild it: the
-   APK's versionCode is the build's `GITHUB_RUN_NUMBER`.
+   **AllBooks-release** and extract `app-release.apk`. The APK's versionCode is
+   deterministic: `major * 10000 + minor * 100 + patch` from `appVersionName`
+   (0.4.8 -> 408), so a local build of the same version carries the same code.
 2. Rename that APK to `BookMriya-<version>.apk`, attach it to the GitHub release
    draft, write your notes, and publish. Attach exactly one APK before publishing.
 3. **Release APK verification** downloads that *attached* APK, requires verified
