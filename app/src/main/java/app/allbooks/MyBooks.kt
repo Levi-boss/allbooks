@@ -52,7 +52,8 @@ object MyBooks {
     private val BOOK_EXTS = setOf(
         // "plain" — старі TXT, збережені як .plain до виправлення text/plain:
         // їх треба показувати в «Моїх книгах» і відкривати вбудованою читалкою.
-        "fb2", "epub", "mobi", "pdf", "txt", "plain", "rtf", "djvu", "html", "htm"
+        "fb2", "epub", "mobi", "pdf", "txt", "plain", "rtf", "djvu", "html", "htm",
+        "cbz", "cbr", "zip", "doc", "docx"
     )
 
     fun isBookFile(name: String): Boolean {
@@ -78,6 +79,11 @@ object MyBooks {
             lower.endsWith(".epub") -> "application/epub+zip"
             lower.endsWith(".mobi") -> "application/x-mobipocket-ebook"
             lower.endsWith(".pdf") -> "application/pdf"
+            lower.endsWith(".cbz") -> "application/vnd.comicbook+zip"
+            lower.endsWith(".cbr") -> "application/vnd.comicbook-rar"
+            lower.endsWith(".zip") -> "application/zip"
+            lower.endsWith(".doc") -> "application/msword"
+            lower.endsWith(".docx") -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
             lower.endsWith(".txt") || lower.endsWith(".plain") -> "text/plain"
             lower.endsWith(".rtf") -> "application/rtf"
             lower.endsWith(".djvu") -> "image/vnd.djvu"

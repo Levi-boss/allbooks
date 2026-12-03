@@ -73,13 +73,17 @@ data class Link(
             return when {
                 t.contains("fb2") -> "fb2"
                 t.contains("epub") -> "epub"
+                t == "application/x-cbr" || t == "application/cbr" ||
+                    t == "application/vnd.comicbook-rar" -> "cbr"
+                t.contains("cbz") || t.contains("comicbook") -> "cbz"
+                // FB2/EPUB/CBZ are ZIP-based book formats; other ZIPs stay archives.
+                t.contains("zip") -> "zip"
                 t.contains("mobi") -> "mobi"
                 t.contains("pdf") -> "pdf"
                 t.contains("djvu") -> "djvu"
-                t.contains("cbz") || t.contains("comicbook") -> "cbz"
+                t == "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> "docx"
                 t.contains("msword") -> "doc"
                 t.contains("rtf") -> "rtf"
-                t.contains("zip") -> "zip"
                 t.contains("text/plain") || t.contains("txt") -> "txt"
                 else -> t.substringAfter('/')
                     .filter { it in 'a'..'z' || it in '0'..'9' || it == '.' }
