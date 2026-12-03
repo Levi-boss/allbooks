@@ -214,6 +214,16 @@ object Downloads {
     /** Запис/оновлення рядка в Room. Метадані (url/папка/логін/пароль/тип)
      *  беруться з аргументів або зі старого рядка. Пароль шифрується
      *  SecretBox перед записом. Помилка запису не валить завантаження. */
+    /** Що записати в passEncrypted рядка завантаження. Порожній вхідний
+     *  пароль не стирає збережений шифр: при зламаному сховищі ключів
+     *  пароль розшифровується в «», а encrypt(«») дає «» — старий шифр
+     *  губився при кожному старті/повторі завантаження з логіном.
+     *  Непорожній пароль шифруємо як раніше; при збої шифрування
+     *  лишається старий шифр. */
+    internal fun resolvePassEncrypted(pass: String?, oldEncrypted: String): String =
+        if (!pass.isNullOrEmpty()) SecretBox.encrypt(pass) ?: oldEncrypted
+        else oldEncrypted
+
     private fun upsertRow(
         c: Context, item: DownloadItem,
         url: String? = null, folder: String? = null,
@@ -230,7 +240,7 @@ object Downloads {
                     url = url ?: old?.url ?: "",
                     folder = folder ?: old?.folder ?: "",
                     user = user ?: old?.user ?: "",
-                    passEncrypted = pass?.let { SecretBox.encrypt(it) } ?: old?.passEncrypted ?: "",
+                    passEncrypted = resolvePassEncrypted(pass, old?.passEncrypted ?: ""),
                     kind = kind ?: old?.kind ?: "saf"
                 )))
             } catch (e: Exception) {
