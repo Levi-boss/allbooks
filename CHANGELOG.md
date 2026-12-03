@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.6 — 2026-12-03
+
+- Fixed: with a broken keystore, starting or retrying an authenticated download no longer wipes the stored encrypted password from the downloads database — an empty password now keeps the old cipher (Downloads.resolvePassEncrypted). Saving an unchanged encrypted password already kept it (SecretBox.seal); a new password without a working keystore still fails closed
+- Docs: README and Privacy Policy rewritten from the implementation (downloads routing, fork PR artifacts, project tree; local data, encrypted passwords, JSON backup without passwords, DoH, HTTP risks)
+- Tests: 54 unit tests (was 51)
+
 ## 0.4.5 — 2026-12-01
 
 - Security: downloads with a login/password no longer go through the system DownloadManager — on redirect it forwards the Authorization header to a foreign host. Authenticated downloads now always use OkHttp, which strips Authorization on cross-host redirect; downloads without a password still use DownloadManager
