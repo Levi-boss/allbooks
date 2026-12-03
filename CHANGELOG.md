@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.7 — 2026-12-03
+
+- Backup: a partial import now names exactly what was not saved (catalogs, subscriptions or both), in every language
+- Downloads: the log shows the real transport (okhttp / dm / saf) after foreign-host credentials are dropped
+- Release verification: re-running it keeps every heading level after "Verify the APK" (### subsections were wiped before)
+- Fixed: TXT books served as text/plain are saved as .txt and open in the built-in reader (was .plain); MIME parameters and case no longer leak into file names. Files already saved as .plain also open now
+- Tests: SOCKS5 proxy credentials are only answered to SOCKS requests (SEC-06); 59 unit tests (was 54)
+
 ## 0.4.6 — 2026-12-03
 
 - Fixed: with a broken keystore, starting or retrying an authenticated download no longer wipes the stored encrypted password from the downloads database — an empty password now keeps the old cipher (Downloads.resolvePassEncrypted). Saving an unchanged encrypted password already kept it (SecretBox.seal); a new password without a working keystore still fails closed
