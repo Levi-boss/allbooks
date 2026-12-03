@@ -296,7 +296,9 @@ object Reader {
     fun supports(fileName: String): Boolean {
         val lower = fileName.lowercase()
         return lower.endsWith(".fb2") || lower.endsWith(".fb2.zip") ||
-            lower.endsWith(".epub") || lower.endsWith(".txt")
+            lower.endsWith(".epub") || lower.endsWith(".txt") ||
+            // Старі файли: до виправлення text/plain зберігався як ".plain".
+            lower.endsWith(".plain")
     }
 
     /** Ім'я файлу, яке застосунок дає при завантаженні (те саме, що в Downloads.start). */
