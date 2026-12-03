@@ -62,13 +62,28 @@ data class Link(
     val isNavigation: Boolean
         get() = !isAcquisition && !isThumbnail && type.contains("atom+xml")
 
+    /** Нормалізований формат для імені файлу, плашок і ліміту: тип може мати
+     *  параметри ("text/plain; charset=utf-8") і верхній регістр
+     *  ("APPLICATION/FB2+XML"), а невідомий тип — сміття після "/".
+     *  text/plain — це txt: інакше файл зберігався як ".plain" і читалка
+     *  його не відкривала. */
     val format: String
-        get() = when {
-            type.contains("fb2") -> "fb2"
-            type.contains("epub") -> "epub"
-            type.contains("mobi") -> "mobi"
-            type.contains("pdf") -> "pdf"
-            type.contains("djvu") -> "djvu"
-            else -> type.substringAfter('/', type)
+        get() {
+            val t = type.substringBefore(';').trim().lowercase()
+            return when {
+                t.contains("fb2") -> "fb2"
+                t.contains("epub") -> "epub"
+                t.contains("mobi") -> "mobi"
+                t.contains("pdf") -> "pdf"
+                t.contains("djvu") -> "djvu"
+                t.contains("cbz") || t.contains("comicbook") -> "cbz"
+                t.contains("msword") -> "doc"
+                t.contains("rtf") -> "rtf"
+                t.contains("zip") -> "zip"
+                t.contains("text/plain") || t.contains("txt") -> "txt"
+                else -> t.substringAfter('/')
+                    .filter { it.isLetterOrDigit() || it == '.' || it == '-' }
+                    .ifEmpty { "bin" }
+            }
         }
 }
