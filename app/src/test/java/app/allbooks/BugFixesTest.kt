@@ -256,6 +256,38 @@ class BugFixesTest {
         assertEquals("", Downloads.resolvePassEncrypted("newpass", ""))
     }
 
+    // --- SEC-06: SocksAuth віддає пароль проксі лише SOCKS-запитам ---
+
+    @Test
+    fun socksAuthOnlyAnswersSocksRequests() {
+        // На JVM статичний requestPasswordAuthentication викликає
+        // getPasswordAuthentication() із заданим протоколом — як це робить
+        // JDK при SOCKS-рукостисканні. HTTP-виклик (протокол "http")
+        // пароля не отримує, хоча SocksAuth стоїть як default.
+        Net.buildClient(
+            NetSettings(
+                proxyMode = ProxyMode.SOCKS5, proxyHost = "127.0.0.1",
+                proxyPort = 1080, proxyUser = "u", proxyPass = "p"
+            )
+        )
+        val socks = java.net.Authenticator.requestPasswordAuthentication(
+            "127.0.0.1", null, 1080, "SOCKS5", null, null
+        )
+        assertNotNull(socks)
+        assertEquals("u", socks?.userName)
+        assertNull(
+            java.net.Authenticator.requestPasswordAuthentication(
+                "evil.example", null, 80, "http", null, "Basic"
+            )
+        )
+        // Прибрати за собою: клієнт без логіна проксі скидає SocksAuth.
+        Net.buildClient(
+            NetSettings(
+                proxyMode = ProxyMode.SOCKS5, proxyHost = "127.0.0.1", proxyPort = 1080
+            )
+        )
+    }
+
     // --- SEC-05: ліміт розміру завантаження ---
 
     // Потік, що віддає нулі без виділення пам'яті під весь обсяг.
