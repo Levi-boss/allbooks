@@ -227,6 +227,35 @@ class BugFixesTest {
         assertEquals("hunter2", SecretBox.decrypt("hunter2"))
     }
 
+    // --- Вузький випадок PR #63: зашифрований пароль + зламане сховище ключів ---
+
+    @Test
+    fun sealKeepsUndecryptableBlobWhenPasswordUnchanged() {
+        // На JVM сховища ключів нема: decrypt("enc:...") дає "" — як при
+        // зламаному keystore на пристрої. Незмінений пароль (у пам'яті
+        // порожній, бо не розшифрувався) не стирає шифр і не валить save.
+        assertEquals("enc:AAAA", SecretBox.seal("", "enc:AAAA"))
+    }
+
+    @Test
+    fun sealNewPasswordFailsClosedWhenKeystoreBroken() {
+        // А от НОВИЙ пароль без робочого сховища ключів записати не можна:
+        // seal повертає null, save падає закрито (SEC-03).
+        assertNull(SecretBox.seal("newpass", "enc:AAAA"))
+    }
+
+    @Test
+    fun resolvePassEncryptedKeepsOldWhenPassEmpty() {
+        // Порожній вхідний пароль (розшифровка не вдалася) не стирає шифр.
+        assertEquals("enc:AAA", Downloads.resolvePassEncrypted("", "enc:AAA"))
+        assertEquals("enc:AAA", Downloads.resolvePassEncrypted(null, "enc:AAA"))
+        assertEquals("", Downloads.resolvePassEncrypted("", ""))
+        // На JVM шифрування недоступне: непорожній пароль теж лишає старий
+        // шифр (на пристрої з робочим keystore записався б новий).
+        assertEquals("enc:AAA", Downloads.resolvePassEncrypted("newpass", "enc:AAA"))
+        assertEquals("", Downloads.resolvePassEncrypted("newpass", ""))
+    }
+
     // --- SEC-05: ліміт розміру завантаження ---
 
     // Потік, що віддає нулі без виділення пам'яті під весь обсяг.
