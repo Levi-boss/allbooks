@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.8 — 2026-12-03
+
+- Fixed: TXT books already saved as .plain now open in the built-in reader and appear in My Books. 0.4.7 only reported the extension as supported — the reader had no parser for it and My Books did not treat it as a book
+- Reader: one format dispatcher (extension → parser) now serves both "is this format supported?" and the actual open, so a supported extension cannot exist without a working parser
+- My Books: .plain files are listed and reported as text/plain when opened in another app
+- Tests: 63 unit tests (was 59): legacy .plain parsing, the extension → parser invariant, and the My Books listing for .plain
+
 ## 0.4.7 — 2026-12-03
 
 - Backup: a partial import now names exactly what was not saved (catalogs, subscriptions or both), in every language
