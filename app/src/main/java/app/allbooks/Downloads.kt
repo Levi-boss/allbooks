@@ -388,7 +388,7 @@ object Downloads {
         "${safeTitle(entry)}.${extension(link)}"
 
     fun extension(link: Link): String {
-        val t = link.type.lowercase()
+        val t = link.type.substringBefore(';').trim().lowercase()
         return if (t.contains("fb2") && t.contains("zip")) "fb2.zip" else link.format
     }
 
