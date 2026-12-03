@@ -82,7 +82,7 @@ data class Link(
                 t.contains("zip") -> "zip"
                 t.contains("text/plain") || t.contains("txt") -> "txt"
                 else -> t.substringAfter('/')
-                    .filter { it.isLetterOrDigit() || it == '.' || it == '-' }
+                    .filter { it in 'a'..'z' || it in '0'..'9' || it == '.' }
                     .ifEmpty { "bin" }
             }
         }

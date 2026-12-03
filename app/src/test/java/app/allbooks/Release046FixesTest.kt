@@ -64,7 +64,7 @@ class Release046FixesTest {
             "APPLICATION/FB2+XML" to "fb2",
             "application/fb2+zip" to "fb2",
             "application/epub+zip" to "epub",
-            "application/octet-stream" to "octet-stream"
+            "application/octet-stream" to "octetstream"
         )
         for ((type, expected) in formats) {
             assertEquals("type $type", expected, link(type).format)
