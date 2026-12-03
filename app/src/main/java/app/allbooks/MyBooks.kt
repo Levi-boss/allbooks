@@ -50,7 +50,9 @@ object MyBooks {
     fun providerAuthority(c: Context): String = c.packageName + ".fileprovider"
 
     private val BOOK_EXTS = setOf(
-        "fb2", "epub", "mobi", "pdf", "txt", "rtf", "djvu", "html", "htm"
+        // "plain" — старі TXT, збережені як .plain до виправлення text/plain:
+        // їх треба показувати в «Моїх книгах» і відкривати вбудованою читалкою.
+        "fb2", "epub", "mobi", "pdf", "txt", "plain", "rtf", "djvu", "html", "htm"
     )
 
     fun isBookFile(name: String): Boolean {
@@ -76,7 +78,7 @@ object MyBooks {
             lower.endsWith(".epub") -> "application/epub+zip"
             lower.endsWith(".mobi") -> "application/x-mobipocket-ebook"
             lower.endsWith(".pdf") -> "application/pdf"
-            lower.endsWith(".txt") -> "text/plain"
+            lower.endsWith(".txt") || lower.endsWith(".plain") -> "text/plain"
             lower.endsWith(".rtf") -> "application/rtf"
             lower.endsWith(".djvu") -> "image/vnd.djvu"
             lower.endsWith(".html") || lower.endsWith(".htm") -> "text/html"

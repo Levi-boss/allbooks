@@ -293,13 +293,23 @@ internal fun InputStream.readBounded(limit: Int): ByteArray? {
 }
 
 object Reader {
-    fun supports(fileName: String): Boolean {
+    /** Парсер для формату файлу; null — формат не підтримується.
+     *  Єдине джерело правди для [supports] і [load]: якщо розширення
+     *  підтримується, воно мусить мати парсер (і навпаки). Старі файли
+     *  ".plain" (до виправлення text/plain) читаються як txt. */
+    internal fun parserFor(fileName: String): ((InputStream) -> ParsedBook)? {
         val lower = fileName.lowercase()
-        return lower.endsWith(".fb2") || lower.endsWith(".fb2.zip") ||
-            lower.endsWith(".epub") || lower.endsWith(".txt") ||
-            // Старі файли: до виправлення text/plain зберігався як ".plain".
-            lower.endsWith(".plain")
+        return when {
+            lower.endsWith(".fb2.zip") -> ::parseFb2Zip
+            lower.endsWith(".fb2") -> ::parseFb2
+            lower.endsWith(".epub") -> ::parseEpub
+            lower.endsWith(".txt") -> ::parseTxt
+            lower.endsWith(".plain") -> ::parseTxt
+            else -> null
+        }
     }
+
+    fun supports(fileName: String): Boolean = parserFor(fileName) != null
 
     /** Ім'я файлу, яке застосунок дає при завантаженні (те саме, що в Downloads.start). */
     fun expectedFileName(entry: Entry, link: Link): String =
@@ -408,14 +418,7 @@ object Reader {
             try {
                 val stream = openStream(context, book) ?: return@withContext null
                 stream.use {
-                    val lower = book.fileName.lowercase()
-                    val parsed = when {
-                        lower.endsWith(".fb2.zip") -> parseFb2Zip(it)
-                        lower.endsWith(".fb2") -> parseFb2(it)
-                        lower.endsWith(".epub") -> parseEpub(it)
-                        lower.endsWith(".txt") -> parseTxt(it)
-                        else -> null
-                    }
+                    val parsed = parserFor(book.fileName)?.invoke(it)
                     if (parsed == null || parsed.blocks.isEmpty()) null else parsed
                 }
             } catch (e: OutOfMemoryError) {
