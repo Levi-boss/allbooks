@@ -161,7 +161,20 @@ data class AppStrings(
     val readerScroll: String,
     val openWith: String,
     val downloadAgain: String,
-)
+) {
+    /** Name only the stores that failed; the other backup parts were imported. */
+    fun backupImportMessage(result: Backup.ImportResult): String {
+        if (!result.partial) return backupImported
+        val parts = result.failed.map { part ->
+            when (part) {
+                "catalogs" -> myCatalogs
+                "subscriptions" -> subscriptions
+                else -> part
+            }
+        }.joinToString(", ")
+        return backupImportPartial.format(parts)
+    }
+}
 
 object AppLanguages {
     const val AUTO = "auto"
@@ -307,7 +320,7 @@ object AppLanguages {
         backupInvalid = "Invalid backup file",
         savePasswordFailed = "Password not saved: keystore unavailable",
         subsSaveFailed = "Subscriptions not saved: keystore unavailable",
-        backupImportPartial = "Backup imported partly: some catalogs or subscriptions were not saved",
+        backupImportPartial = "Backup imported partly. Not saved: %s",
         fileTooLarge = "File too large",
         themeTitle = "Theme",
         themeSystem = "System",
@@ -463,7 +476,7 @@ object AppLanguages {
         backupInvalid = "Невірний файл копії",
         savePasswordFailed = "Пароль не збережено: сховище ключів недоступне",
         subsSaveFailed = "Підписки не збережено: сховище ключів недоступне",
-        backupImportPartial = "Копію імпортовано частково: частину каталогів чи підписок не збережено",
+        backupImportPartial = "Копію імпортовано частково. Не збережено: %s",
         fileTooLarge = "Файл занадто великий",
         themeTitle = "Тема",
         themeSystem = "Системна",
@@ -619,7 +632,7 @@ object AppLanguages {
         backupInvalid = "Неверный файл копии",
         savePasswordFailed = "Пароль не сохранён: хранилище ключей недоступно",
         subsSaveFailed = "Подписки не сохранены: хранилище ключей недоступно",
-        backupImportPartial = "Копия импортирована частично: часть каталогов или подписок не сохранена",
+        backupImportPartial = "Копия импортирована частично. Не сохранено: %s",
         fileTooLarge = "Файл слишком большой",
         themeTitle = "Тема",
         themeSystem = "Системная",
