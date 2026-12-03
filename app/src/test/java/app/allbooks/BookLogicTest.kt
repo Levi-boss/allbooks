@@ -188,6 +188,6 @@ class BookLogicTest {
         )
         assertEquals("fb2", Link("http://x/1.fb2", acq, "application/fb2+xml", "FB2").format)
         assertEquals("epub", Link("http://x/1.epub", acq, "application/epub+zip", "EPUB").format)
-        assertEquals("plain", Link("http://x/1.txt", acq, "text/plain", "TXT").format)
+        assertEquals("txt", Link("http://x/1.txt", acq, "text/plain", "TXT").format)
     }
 }
