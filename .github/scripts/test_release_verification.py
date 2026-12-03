@@ -88,6 +88,16 @@ class BodyTest(unittest.TestCase):
         self.assertEqual(result, "Notes\n\n" + self.section + "\n## Credits\n\nThanks\n")
         self.assertEqual(rv.update_body(result, self.section), result)
 
+    def test_preserve_following_headings_at_every_level(self):
+        for level in range(1, 7):
+            with self.subTest(level=level):
+                following = "#" * level + " Manual verification\n\nKeep these instructions\n"
+                body = "Notes\n\n## Verify the APK\n\nold checksum\n\n" + following
+                expected = "Notes\n\n" + self.section + "\n" + following
+                result = rv.update_body(body, self.section)
+                self.assertEqual(result, expected)
+                self.assertEqual(rv.update_body(result, self.section), expected)
+
     def test_rerun_does_not_duplicate(self):
         once = rv.update_body("Notes", self.section)
         self.assertEqual(rv.update_body(once, self.section), once)

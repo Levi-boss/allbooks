@@ -174,7 +174,7 @@ fun SettingsScreen(
                     onDataImported()
                     Toast.makeText(
                         context,
-                        if (result.second.partial) s.backupImportPartial else s.backupImported,
+                        s.backupImportMessage(result.second),
                         Toast.LENGTH_LONG
                     ).show()
                 }

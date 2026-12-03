@@ -58,7 +58,7 @@ def verification_section(apk, apksigner):
 def update_body(body, section):
     """Replace our section only; preserve release notes and following headings."""
     body = (body or "").replace("\r\n", "\n")
-    pattern = r"^## Verify the APK[ \t]*\n.*?(?=^#{1,2} |\Z)"
+    pattern = r"^## Verify the APK[ \t]*\n.*?(?=^#{1,6} |\Z)"
     if re.search(pattern, body, re.M | re.S):
         return re.sub(pattern, lambda _: section.rstrip() + "\n\n", body,
                       flags=re.M | re.S).rstrip() + "\n"

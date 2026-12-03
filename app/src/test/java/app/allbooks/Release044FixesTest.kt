@@ -154,13 +154,16 @@ class Release044FixesTest {
 
     // --- B5: частковий збій імпорту не зупиняє решту ---
 
-    private class FakeStores(val subsSaveOk: Boolean) : Backup.Stores {
+    private class FakeStores(val subsSaveOk: Boolean, val catalogsSaveOk: Boolean = true) : Backup.Stores {
         var catalogs = listOf<Catalog>()
         var subs = listOf<Subscription>()
         var favs = listOf<Favourite>()
         var readerImported = false
         override fun loadCatalogs() = catalogs
-        override fun saveCatalogs(list: List<Catalog>): Boolean { catalogs = list; return true }
+        override fun saveCatalogs(list: List<Catalog>): Boolean {
+            if (catalogsSaveOk) catalogs = list
+            return catalogsSaveOk
+        }
         override fun loadSubscriptions() = subs
         override fun saveSubscriptions(list: List<Subscription>): Boolean {
             if (subsSaveOk) subs = list
@@ -194,6 +197,22 @@ class Release044FixesTest {
         assertTrue(r.partial)
         assertEquals(listOf("book-1"), stores.favs.map { it.entry.id })
         assertTrue(stores.readerImported)
+    }
+
+    @Test
+    fun backupImport_messageReflectsActualStoreFailures() {
+        for ((catalogsOk, subsOk) in listOf(false to true, true to false, false to false)) {
+            val r = Backup.importData(backupJson, FakeStores(subsOk, catalogsOk))
+            val expected = listOfNotNull(
+                if (!catalogsOk) "Мої каталоги" else null,
+                if (!subsOk) "Підписки" else null
+            ).joinToString(", ")
+            assertEquals(
+                "Копію імпортовано частково. Не збережено: $expected",
+                AppLanguages.uk.backupImportMessage(r)
+            )
+            assertEquals(1, r.favourites)
+        }
     }
 
     @Test

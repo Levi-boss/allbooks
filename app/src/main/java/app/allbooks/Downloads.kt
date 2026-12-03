@@ -425,12 +425,6 @@ object Downloads {
         authHost: String? = null
     ): Boolean {
         val name = fileNameFor(entry, link)
-        val via = when {
-            safFolderUri.isNotBlank() -> "saf"
-            settings.proxyMode != ProxyMode.NONE || settings.useDoh -> "okhttp"
-            else -> "dm"
-        }
-        AppLog.d("Download start: $name (${link.format}) via $via")
         // Логін/пароль — тільки на той хост, для якого їх видано:
         // посилання з фіда може вести на чужий хост, а OkHttp знімає
         // Authorization лише при перенаправленні, не на першому запиті.
@@ -442,6 +436,12 @@ object Downloads {
         } else {
             user to pass
         }
+        val via = when {
+            safFolderUri.isNotBlank() -> "saf"
+            useOkHttp(authUser, settings) -> "okhttp"
+            else -> "dm"
+        }
+        AppLog.d("Download start: $name (${link.format}) via $via")
         return if (safFolderUri.isNotBlank()) {
             startSaf(context, link.href, entry.title, name, safFolderUri, authUser, authPass, settings, s, quiet)
         } else {
