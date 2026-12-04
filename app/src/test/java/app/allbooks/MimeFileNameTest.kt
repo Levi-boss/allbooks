@@ -4,6 +4,7 @@ import app.allbooks.opds.Author
 import app.allbooks.opds.Entry
 import app.allbooks.opds.Link
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -100,6 +101,38 @@ class MimeFileNameTest {
             assertEquals(type, "Book - Author.$extension", Downloads.fileNameFor(entry(link), link))
             assertTrue(type, Downloads.extension(link).matches(Regex("[a-z0-9.]+")))
         }
+    }
+
+    // #81: application/octet-stream несе формат в адресі: каталоги віддають
+    // книги як octet-stream і покладаються на суфікс в URL.
+    @Test
+    fun octetStreamFallsBackToUrlExtension() {
+        fun urlLink(href: String) =
+            Link(href, "http://opds-spec.org/acquisition", "application/octet-stream", "")
+        val cases = listOf(
+            "https://example.org/book.fb2" to "fb2",
+            "https://example.org/book.epub" to "epub",
+            "https://example.org/book.txt" to "txt",
+            "https://example.org/book.FB2?download=1" to "fb2",
+            "https://example.org/book.fb2.zip" to "fb2"
+        )
+        for ((href, format) in cases) {
+            val link = urlLink(href)
+            assertEquals(href, format, link.format)
+            val name = Downloads.fileNameFor(entry(link), link)
+            val expectedExt = if (href.endsWith(".fb2.zip")) "fb2.zip" else format
+            assertEquals(href, "Book - Author.$expectedExt", name)
+            assertTrue(href, MyBooks.isBookFile(name))
+            assertTrue(href, Reader.supports(name))
+        }
+        // Без розширення в адресі — як раніше: не книга і не маскується під неї.
+        val bare = urlLink("https://example.org/book")
+        assertEquals("octetstream", bare.format)
+        assertFalse(MyBooks.isBookFile(Downloads.fileNameFor(entry(bare), bare)))
+        // Невідоме розширення в адресі — теж не книга.
+        val weird = urlLink("https://example.org/book.xyz")
+        assertEquals("xyz", weird.format)
+        assertFalse(MyBooks.isBookFile(Downloads.fileNameFor(entry(weird), weird)))
     }
 
     @Test
