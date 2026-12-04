@@ -241,10 +241,9 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
         _newIds.value = ids
         val all = SubscriptionsStore.load(context)
         val sub = all.firstOrNull { it.url == url }
-        val cleared = all.map {
-            if (it.url == url) it.copy(newIds = emptySet()) else it
+        val saved = SubscriptionsStore.update(context) { current ->
+            current.map { if (it.url == url) it.copy(newIds = emptySet()) else it }
         }
-        val saved = SubscriptionsStore.save(context, cleared)
         refreshSubscriptions()
         openUrl(url, sub?.let { catalogForSubscription(it) })
         return saved

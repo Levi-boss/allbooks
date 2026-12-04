@@ -8,7 +8,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
-import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -19,6 +18,7 @@ import app.allbooks.opds.Link
 import app.allbooks.opds.OpdsParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import java.io.ByteArrayInputStream
 
@@ -58,6 +58,10 @@ object SubCheck {
         return Downloads.preferredLink(entry)
     }
 
+    /** Shared trust anchor for feed checks and automatic downloads. */
+    internal fun authHost(sub: Subscription): String? =
+        sub.authHost.ifBlank { sub.url.toHttpUrlOrNull()?.host }
+
     /** Одна перевірка підписки: фід → оновлена підписка + свіжі
      *  (щойно виявлені) записи, що відповідають фільтру.
      *  knownIds — усі id фіда (як раніше); newIds і свіжі —
@@ -68,7 +72,7 @@ object SubCheck {
             sub.user.ifBlank { null }, sub.pass.ifBlank { null },
             // Пароль — тільки на хост каталогу, що його видав;
             // старі підписки без нього — на хост самої підписки.
-            authHost = sub.authHost.ifBlank { Uri.parse(sub.url).host }
+            authHost = authHost(sub)
         )
         val feed = OpdsParser.parse(ByteArrayInputStream(r.bytes), r.url)
         val allIds = feed.entries.map { it.id }.toSet()
@@ -122,7 +126,7 @@ object SubCheck {
                     context, entry, link, s,
                     sub.user.ifBlank { null }, sub.pass.ifBlank { null },
                     settings.downloadFolder, settings, settings.safFolderUri,
-                    quiet = true, authHost = Uri.parse(sub.url).host
+                    quiet = true, authHost = authHost(sub)
                 )
             } catch (e: Exception) {
                 AppLog.d("SubCheck autodownload failed for ${entry.title}: ${e.message}")
@@ -136,20 +140,21 @@ object SubCheck {
      *  ці зміни затре. Видалені підписки не воскресають, додані —
      *  лишаються як є. */
     fun mergeResults(
-        context: Context,
+        current: List<Subscription>,
         before: List<Subscription>,
         updated: List<Subscription>
     ): List<Subscription> {
         val beforeByUrl = before.associateBy { it.url }
         val afterByUrl = updated.associateBy { it.url }
-        return SubscriptionsStore.load(context).map { cur ->
+        return current.map { cur ->
             val b = beforeByUrl[cur.url]
             val a = afterByUrl[cur.url]
             if (a == null || b == null) cur
             else cur.copy(
-                knownIds = a.knownIds,
+                knownIds = if (cur.knownIds == b.knownIds) a.knownIds
+                    else (cur.knownIds + a.knownIds).toList().takeLast(5000).toSet(),
                 newIds = cur.newIds + (a.newIds - b.newIds),
-                lastCheck = a.lastCheck
+                lastCheck = maxOf(cur.lastCheck, a.lastCheck)
             )
         }
     }
@@ -177,7 +182,9 @@ object SubCheck {
         // Не записали нові відомі id — наступний запуск знову вважатиме
         // ці книги новими: без сповіщень і автозавантаження, інакше вони
         // повторюються щоразу (B1). Мітки «НОВЕ» з'являться наступного разу.
-        if (!SubscriptionsStore.save(context, mergeResults(context, subs, updated))) {
+        if (!SubscriptionsStore.update(context) { current ->
+                mergeResults(current, subs, updated)
+            }) {
             AppLog.d("SubCheck: subscriptions not saved, skipping notify/autodownload")
             return
         }

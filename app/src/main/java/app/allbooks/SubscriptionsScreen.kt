@@ -82,9 +82,10 @@ fun SubscriptionsScreen(
         if (checking) return
         checking = true
         try {
+            val before = SubscriptionsStore.load(context)
             val client = Net.buildClient(settings)
             val results = withContext(Dispatchers.IO) {
-                subs.map { sub ->
+                before.map { sub ->
                     try {
                         SubCheck.checkOne(client, sub)
                     } catch (e: Exception) {
@@ -93,15 +94,16 @@ fun SubscriptionsScreen(
                 }
             }
             val updated = results.map { it.first }
-            val merged = SubCheck.mergeResults(context, subs, updated)
             // Спершу диск, потім екран (B2): не записалося — екран
             // показує збережене, автозавантаження не запускаємо (B1).
-            if (!SubscriptionsStore.save(context, merged)) {
+            if (!SubscriptionsStore.update(context) { current ->
+                    SubCheck.mergeResults(current, before, updated)
+                }) {
                 Toast.makeText(context, s.subsSaveFailed, Toast.LENGTH_SHORT).show()
                 subs = SubscriptionsStore.load(context)
                 return
             }
-            subs = merged
+            subs = SubscriptionsStore.load(context)
             results.forEach { (sub, fresh) ->
                 SubCheck.autoDownloadFresh(context, settings, s, sub, fresh)
             }
@@ -188,9 +190,10 @@ fun SubscriptionsScreen(
                         }
                         TextButton(onClick = { editing = sub }) { Text(s.edit) }
                         TextButton(onClick = {
-                            val rest = subs.filterNot { it.url == sub.url }
-                            if (SubscriptionsStore.save(context, rest)) {
-                                subs = rest
+                            if (SubscriptionsStore.update(context) { current ->
+                                    current.filterNot { it.url == sub.url }
+                                }) {
+                                subs = SubscriptionsStore.load(context)
                             } else {
                                 Toast.makeText(context, s.subsSaveFailed, Toast.LENGTH_SHORT).show()
                             }
@@ -239,15 +242,16 @@ fun SubscriptionsScreen(
                 },
                 confirmButton = {
                     TextButton(onClick = {
-                        val updated = subs.map {
-                            if (it.url == sub.url) it.copy(
-                                includeKeywords = keywords.trim(),
-                                preferredFormat = format,
-                                autoDownload = auto
-                            ) else it
-                        }
-                        if (SubscriptionsStore.save(context, updated)) {
-                            subs = updated
+                        if (SubscriptionsStore.update(context) { current ->
+                                current.map {
+                                    if (it.url == sub.url) it.copy(
+                                        includeKeywords = keywords.trim(),
+                                        preferredFormat = format,
+                                        autoDownload = auto
+                                    ) else it
+                                }
+                            }) {
+                            subs = SubscriptionsStore.load(context)
                             editing = null
                         } else {
                             // Діалог лишається відкритим: введене не губиться.
