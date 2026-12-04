@@ -2,7 +2,9 @@
 
 versionCode used to be GITHUB_RUN_NUMBER, so a local build got 1 (could not be
 installed over a release) and recreating the workflow could lower it. It is now
-derived from versionName, so this test fails if the two drift apart again.
+a literal appVersionCode in app/build.gradle.kts, checked at build time against
+versionCodeOf(appVersionName) — F-Droid reads the literal with a regex instead
+of running Gradle. This test fails if the literal and the name drift apart.
 """
 import re
 import unittest
@@ -19,9 +21,18 @@ class VersionCodeTest(unittest.TestCase):
         self.assertIsNotNone(m, "appVersionName is missing from app/build.gradle.kts")
         return m.group(1)
 
-    def test_version_code_is_derived_from_version_name(self):
-        self.assertIn("versionCode = versionCodeOf(appVersionName)", GRADLE)
+    def version_code_literal(self):
+        m = re.search(r"val appVersionCode = (\d+)", GRADLE)
+        self.assertIsNotNone(m, "appVersionCode literal is missing from app/build.gradle.kts")
+        return int(m.group(1))
+
+    def test_version_code_is_a_literal_matching_version_name(self):
+        name = self.version_name()
+        major, minor, patch = (int(p) for p in name.split("."))
+        self.assertEqual(self.version_code_literal(), major * 10000 + minor * 100 + patch)
+        self.assertIn("versionCode = appVersionCode", GRADLE)
         self.assertIn("versionName = appVersionName", GRADLE)
+        self.assertIn("require(appVersionCode == versionCodeOf(appVersionName))", GRADLE)
 
     def test_no_environment_dependent_version_code(self):
         self.assertNotIn("GITHUB_RUN_NUMBER", GRADLE)

@@ -1,0 +1,2 @@
+- Store descriptions, screenshots and changelogs are now in the repository (en-US, uk, ru-RU) for the F-Droid listing
+- The version code is a literal number in the build script, checked against the version name
