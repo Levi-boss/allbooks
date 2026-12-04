@@ -9,9 +9,12 @@ val ksFile: String? = System.getenv("KEYSTORE_FILE")
 val ksPass: String? = System.getenv("KEYSTORE_PASSWORD")
 
 // Єдине джерело версії продукту. versionCode детермінований:
-// major * 10000 + minor * 100 + patch (0.4.8 -> 408), тож локальна збірка
+// major * 10000 + minor * 100 + patch (0.4.9 -> 409), тож локальна збірка
 // й CI дають однаковий номер, а наступний реліз гарантовано більший.
-val appVersionName = "0.4.8"
+// F-Droid не виконує Gradle-код, тому код версії записано літералом
+// (appVersionCode) і перевіряється при збірці через require нижче.
+val appVersionName = "0.4.9"
+val appVersionCode = 409   // major*10000 + minor*100 + patch
 
 fun versionCodeOf(name: String): Int {
     val parts = name.trim().split(".")
@@ -25,6 +28,10 @@ fun versionCodeOf(name: String): Int {
     return numbers[0] * 10000 + numbers[1] * 100 + numbers[2]
 }
 
+require(appVersionCode == versionCodeOf(appVersionName)) {
+    "appVersionCode ($appVersionCode) must match versionCodeOf($appVersionName)"
+}
+
 android {
     namespace = "app.allbooks"
     compileSdk = 35
@@ -33,7 +40,7 @@ android {
         applicationId = "app.allbooks"
         minSdk = 24
         targetSdk = 35
-        versionCode = versionCodeOf(appVersionName)
+        versionCode = appVersionCode
         versionName = appVersionName
         manifestPlaceholders["appLabel"] = "BookMriya"
     }
