@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.10 — 2026-12-04
+
+- F-Droid: release builds are reproducible now — the version lives as literals in defaultConfig (so F-Droid reads it without running Gradle), the signature has no dependency-metadata block, and ART profiles are omitted, so the APK is byte-identical across machines
+- Fixed: books served as application/octet-stream now take the format from the link URL, so they get the right file name and appear in My Books (was .octetstream and invisible)
+- Fixed: gzip and bzip2 are no longer mistaken for ZIP, and Amazon ebooks map to .azw
+- Fixed: a subscription keeps its auth host and updates are written atomically, so the stored password no longer gets lost
+- Fixed: book formats rank above plain text again, and files saved under old names are found
+- Icons: legacy PNG launcher icons for Android 7, plus localized store icons
+- Tests: 105 unit tests (was 75) and 43 Python checks: OPDS parser coverage, subscription auth, octet-stream fallback
+
 ## 0.4.9 — 2026-12-04
 
 - Fixed: FictionBook MIME types (application/x-fictionbook+xml, application/x-fictionbook+zip and friends) are now recognised as FB2, so such books get the .fb2 name and the FB2 download priority

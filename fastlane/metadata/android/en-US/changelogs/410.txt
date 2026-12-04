@@ -1,0 +1,2 @@
+- Release builds are reproducible for F-Droid, and books served as application/octet-stream now use the format from the link URL
+- Legacy PNG launcher icons for Android 7, gzip/bzip2 no longer mistaken for ZIP, subscription auth preserved
