@@ -71,7 +71,7 @@ data class Link(
         get() {
             val t = type.substringBefore(';').trim().lowercase()
             return when {
-                t.contains("fb2") -> "fb2"
+                t.contains("fb2") || t.contains("fictionbook") -> "fb2"
                 t.contains("epub") -> "epub"
                 t == "application/x-cbr" || t == "application/cbr" ||
                     t == "application/vnd.comicbook-rar" -> "cbr"

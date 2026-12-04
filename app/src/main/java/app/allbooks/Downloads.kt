@@ -389,7 +389,7 @@ object Downloads {
 
     fun extension(link: Link): String {
         val t = link.type.substringBefore(';').trim().lowercase()
-        return if (t.contains("fb2") && t.contains("zip")) "fb2.zip" else link.format
+        return if (link.format == "fb2" && t.contains("zip")) "fb2.zip" else link.format
     }
 
     /** Формат для пакетного завантаження: fb2, потім fb2.zip, epub, txt, інше. */
@@ -397,10 +397,10 @@ object Downloads {
         val links = entry.links.filter { it.isAcquisition }
         if (links.isEmpty()) return null
         fun rank(l: Link): Int {
-            val t = l.type.lowercase()
+            val t = l.type.substringBefore(';').trim().lowercase()
             return when {
-                t.contains("fb2") && !t.contains("zip") -> 0
-                t.contains("fb2") -> 1
+                l.format == "fb2" && !t.contains("zip") -> 0
+                l.format == "fb2" -> 1
                 t.contains("epub") -> 2
                 t.contains("txt") -> 3
                 else -> 4

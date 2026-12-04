@@ -8,6 +8,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MimeFileNameTest {
+    private val fictionbookCases = listOf(
+        "application/x-fictionbook+xml" to "fb2",
+        "application/fictionbook+xml" to "fb2",
+        " APPLICATION/X-FICTIONBOOK+XML ; charset=UTF-8" to "fb2",
+        "application/x-fictionbook+xml; name=book.zip" to "fb2",
+        "application/x-fictionbook+zip" to "fb2.zip",
+        "application/x-fictionbook+xml+zip" to "fb2.zip",
+        " APPLICATION/X-FICTIONBOOK+ZIP ; name=book.fb2" to "fb2.zip",
+        "application/fictionbook+zip; charset=utf-8" to "fb2.zip"
+    )
+
     private fun link(type: String) =
         Link("https://example.org/book", "http://opds-spec.org/acquisition", type, "")
 
@@ -38,11 +49,39 @@ class MimeFileNameTest {
             "application/x-mobipocket-ebook" to "mobi",
             "image/vnd.djvu" to "djvu"
         )
-        for ((type, extension) in cases) {
+        for ((type, extension) in cases + fictionbookCases) {
             val link = link(type)
             assertEquals(type, "Book - Author.$extension", Downloads.fileNameFor(entry(link), link))
             assertEquals(type, "Book.$extension", Downloads.legacyFileNameFor(entry(link), link))
         }
+    }
+
+    @Test
+    fun fictionbookDownloadsAreVisibleReadableAndUse64MbLimit() {
+        for ((type, extension) in fictionbookCases) {
+            val link = link(type)
+            assertEquals(type, "fb2", link.format)
+            val name = Downloads.fileNameFor(entry(link), link)
+            assertEquals(type, "Book - Author.$extension", name)
+            for (fileName in listOf(name, name.uppercase())) {
+                assertTrue(fileName, MyBooks.isBookFile(fileName))
+                assertTrue(fileName, Reader.supports(fileName))
+                assertTrue(fileName, Reader.parserFor(fileName) != null)
+                assertEquals(fileName, 64L * 1024 * 1024, Downloads.maxBytesFor(fileName))
+                val mime = if (extension == "fb2.zip") "application/zip" else "application/x-fictionbook+xml"
+                assertEquals(fileName, mime, MyBooks.mimeFor(fileName))
+            }
+        }
+    }
+
+    @Test
+    fun fictionbookKeepsFb2BatchDownloadPriority() {
+        val epub = link("application/epub+zip")
+        val zipped = link("APPLICATION/X-FICTIONBOOK+ZIP; name=book.fb2")
+        val plain = link("application/x-fictionbook+xml; name=book.zip")
+        assertEquals(zipped, Downloads.preferredLink(entry(epub, zipped)))
+        assertEquals(plain, Downloads.preferredLink(entry(epub, zipped, plain)))
+        assertEquals(plain, Downloads.preferredLink(entry(link("application/fb2+zip"), plain)))
     }
 
     @Test
