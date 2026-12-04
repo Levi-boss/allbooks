@@ -8,14 +8,8 @@ plugins {
 val ksFile: String? = System.getenv("KEYSTORE_FILE")
 val ksPass: String? = System.getenv("KEYSTORE_PASSWORD")
 
-// Єдине джерело версії продукту. versionCode детермінований:
-// major * 10000 + minor * 100 + patch (0.4.9 -> 409), тож локальна збірка
-// й CI дають однаковий номер, а наступний реліз гарантовано більший.
-// F-Droid не виконує Gradle-код, тому код версії записано літералом
-// (appVersionCode) і перевіряється при збірці через require нижче.
-val appVersionName = "0.4.9"
-val appVersionCode = 409   // major*10000 + minor*100 + patch
-
+// Version literals live in defaultConfig so F-Droid can read them without
+// running Gradle. Keep the deterministic major/minor/patch validation below.
 fun versionCodeOf(name: String): Int {
     val parts = name.trim().split(".")
     require(parts.size == 3) { "versionName must be MAJOR.MINOR.PATCH, got '$name'" }
@@ -28,10 +22,6 @@ fun versionCodeOf(name: String): Int {
     return numbers[0] * 10000 + numbers[1] * 100 + numbers[2]
 }
 
-require(appVersionCode == versionCodeOf(appVersionName)) {
-    "appVersionCode ($appVersionCode) must match versionCodeOf($appVersionName)"
-}
-
 android {
     namespace = "app.allbooks"
     compileSdk = 35
@@ -40,9 +30,18 @@ android {
         applicationId = "app.allbooks"
         minSdk = 24
         targetSdk = 35
-        versionCode = appVersionCode
-        versionName = appVersionName
+        versionCode = 409
+        versionName = "0.4.9"
+        require(versionCode == versionCodeOf(versionName!!)) {
+            "versionCode ($versionCode) must match versionCodeOf($versionName)"
+        }
         manifestPlaceholders["appLabel"] = "BookMriya"
+    }
+
+    // F-Droid cannot inspect AGP's encrypted dependency metadata.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
     }
 
     signingConfigs {
@@ -92,6 +91,15 @@ android {
     buildFeatures {
         compose = true
     }
+}
+
+// AGP 8.7's binary ART profiles vary between build environments. Omit them
+// from release APKs for reproducibility; debug profiles are unchanged.
+// This trades a small first-launch optimisation for reproducible releases.
+tasks.matching {
+    it.name == "compileReleaseArtProfile" || it.name == "mergeReleaseArtProfile"
+}.configureEach {
+    enabled = false
 }
 
 dependencies {

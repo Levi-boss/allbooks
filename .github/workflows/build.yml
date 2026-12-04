@@ -71,6 +71,9 @@ jobs:
             exit 1
           }
 
+      - name: Check F-Droid APK properties
+        run: python3 .github/scripts/fdroid_checks.py app/build/outputs/apk/release/app-release.apk
+
       - name: Verify signature
         run: |
           set -euo pipefail
