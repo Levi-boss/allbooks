@@ -120,6 +120,8 @@ dependencies {
     ksp("androidx.room:room-compiler:2.6.1")
 
     testImplementation("junit:junit:4.13.2")
+    // Exercise OpdsParser with Android Xml/Html, without production test hooks.
+    testImplementation("org.robolectric:robolectric:4.14.1")
     // XmlPullParser для unit-тестів парсерів читалки (на JVM android.util.Xml нема).
     testImplementation("net.sf.kxml:kxml2:2.3.0")
     // org.json для unit-тестів імпорту копії (у android.jar — лише заглушки).
