@@ -401,7 +401,7 @@ object Downloads {
             return when (l.format) {
                 "fb2" -> if (t.contains("zip")) 1 else 0
                 "epub" -> 2
-                "mobi", "pdf", "djvu", "cbz", "cbr", "doc", "docx", "rtf", "html", "htm" -> 3
+                "mobi", "azw", "pdf", "djvu", "cbz", "cbr", "doc", "docx", "rtf", "html", "htm" -> 3
                 "txt" -> 4
                 else -> 5
             }

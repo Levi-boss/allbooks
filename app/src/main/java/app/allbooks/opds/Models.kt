@@ -78,7 +78,11 @@ data class Link(
                 t.contains("cbz") || t.contains("comicbook") -> "cbz"
                 t == "application/x-rar-compressed" || t == "application/vnd.rar" -> "rar"
                 // FB2/EPUB/CBZ are ZIP-based book formats; other ZIPs stay archives.
-                t.contains("zip") -> "zip"
+                t == "application/zip" || t == "application/x-zip-compressed" ||
+                    t.endsWith("+zip") -> "zip"
+                t == "application/gzip" || t == "application/x-gzip" -> "gz"
+                t == "application/x-bzip2" -> "bz2"
+                t == "application/vnd.amazon.ebook" -> "azw"
                 t.contains("mobi") -> "mobi"
                 t.contains("pdf") -> "pdf"
                 t.contains("djvu") -> "djvu"

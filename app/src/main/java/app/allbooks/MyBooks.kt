@@ -53,7 +53,7 @@ object MyBooks {
         // "plain" — старі TXT, збережені як .plain до виправлення text/plain:
         // їх треба показувати в «Моїх книгах» і відкривати вбудованою читалкою.
         "fb2", "epub", "mobi", "pdf", "txt", "plain", "rtf", "djvu", "html", "htm",
-        "cbz", "cbr", "zip", "rar", "doc", "docx"
+        "cbz", "cbr", "zip", "rar", "doc", "docx", "azw"
     )
 
     // MIME-derived suffixes written by older versions. Keep the original file/URI:
@@ -100,6 +100,7 @@ object MyBooks {
         "fb2" -> "application/x-fictionbook+xml"
         "epub" -> "application/epub+zip"
         "mobi" -> "application/x-mobipocket-ebook"
+        "azw" -> "application/vnd.amazon.ebook"
         "pdf" -> "application/pdf"
         "cbz" -> "application/vnd.comicbook+zip"
         "cbr" -> "application/vnd.comicbook-rar"

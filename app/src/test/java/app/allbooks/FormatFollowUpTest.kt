@@ -24,7 +24,7 @@ class FormatFollowUpTest {
             listOf("application/pdf", "application/x-mobipocket-ebook", "image/vnd.djvu",
                 "application/x-cbz", "application/x-cbr", "application/msword",
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                "application/rtf", "text/html"),
+                "application/rtf", "text/html", "application/vnd.amazon.ebook"),
             listOf("text/plain", " TEXT/PLAIN ; charset=UTF-8", "application/txt"),
             listOf("application/zip", "application/vnd.rar", "application/octet-stream")
         )
@@ -89,4 +89,45 @@ class FormatFollowUpTest {
             assertEquals(type, "cbr", link(type).format)
         }
     }
+
+    @Test
+    fun compressionMimeTypesDoNotMasqueradeAsZipBooks() {
+        val cases = listOf(
+            "application/gzip" to "gz",
+            " APPLICATION/GZIP ; name=book.zip" to "gz",
+            "application/x-gzip" to "gz",
+            "application/x-bzip2" to "bz2",
+            "APPLICATION/X-BZIP2; charset=UTF-8" to "bz2"
+        )
+        for ((type, extension) in cases) {
+            val link = link(type)
+            val name = Downloads.fileNameFor(entry(listOf(link)), link)
+            assertEquals(type, extension, link.format)
+            assertEquals(type, "Book.$extension", name)
+            assertFalse(type, MyBooks.isBookFile(name))
+            assertFalse(type, Reader.supports(name))
+            assertEquals(type, "application/octet-stream", MyBooks.mimeFor(name))
+        }
+        for (type in listOf("application/zip", "application/x-zip-compressed",
+            "application/txt+zip", "application/pdf+zip", "application/rtf+zip")) {
+            assertEquals(type, "zip", link(type).format)
+        }
+        assertEquals("fb2.zip", Downloads.extension(link("application/fb2+zip")))
+        assertEquals("epub", link("application/epub+zip").format)
+        assertEquals("cbz", link("application/vnd.comicbook+zip").format)
+    }
+
+    @Test
+    fun amazonEbooksHaveCanonicalExternalFileNames() {
+        for (type in listOf("application/vnd.amazon.ebook", " APPLICATION/VND.AMAZON.EBOOK ; name=a.zip")) {
+            val link = link(type)
+            val name = Downloads.fileNameFor(entry(listOf(link)), link)
+            assertEquals(type, "azw", link.format)
+            assertEquals(type, "Book.azw", name)
+            assertTrue(type, MyBooks.isBookFile(name))
+            assertEquals(type, "application/vnd.amazon.ebook", MyBooks.mimeFor(name))
+            assertFalse(type, Reader.supports(name))
+        }
+    }
+
 }
