@@ -117,6 +117,23 @@ class BookLogicTest {
     }
 
     @Test
+    fun linkForFormat_matchesFictionbookAsFb2() {
+        val entry = entryWith(
+            Link("http://x/1.epub", acq, "application/epub+zip", "EPUB"),
+            Link("http://x/1.fb2", acq, "application/x-fictionbook+xml", "FB2")
+        )
+        assertEquals("http://x/1.fb2", SubCheck.linkForFormat(entry, "fb2")?.href)
+        // Простий FictionBook має пріоритет над запакованим FB2:
+        // старий фільтр за сирим типом взагалі не бачив fictionbook
+        // і повертав тільки fb2.zip.
+        val zipped = entryWith(
+            Link("http://x/1.fb2.zip", acq, "application/fb2+zip", "FB2"),
+            Link("http://x/1.fb2", acq, "application/x-fictionbook+xml", "FB2")
+        )
+        assertEquals("http://x/1.fb2", SubCheck.linkForFormat(zipped, "fb2")?.href)
+    }
+
+    @Test
     fun linkForFormat_fallsBackToPreferredLink() {
         val entry = entryWith(
             Link("http://x/1.epub", acq, "application/epub+zip", "EPUB"),

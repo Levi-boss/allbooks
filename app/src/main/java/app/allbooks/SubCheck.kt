@@ -49,10 +49,10 @@ object SubCheck {
         if (links.isEmpty()) return null
         val fmt = preferredFormat?.trim()?.lowercase().orEmpty()
         if (fmt.isNotEmpty()) {
-            val ranked = links.filter {
-                val type = it.type.lowercase()
-                type.contains(fmt) || (fmt == "txt" && type.contains("text/plain"))
-            }
+            // Порівнюємо нормалізований формат, а не сирий MIME-тип:
+            // "application/x-fictionbook+xml" не містить "fb2", хоча це FB2.
+            // text/plain теж уже нормалізовано до "txt" (Link.format).
+            val ranked = links.filter { it.format == fmt }
             if (ranked.isNotEmpty()) return Downloads.preferredLink(entry.copy(links = ranked))
         }
         return Downloads.preferredLink(entry)
