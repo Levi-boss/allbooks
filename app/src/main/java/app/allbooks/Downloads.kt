@@ -389,7 +389,12 @@ object Downloads {
 
     fun extension(link: Link): String {
         val t = link.type.substringBefore(';').trim().lowercase()
-        return if (link.format == "fb2" && t.contains("zip")) "fb2.zip" else link.format
+        // Запакований FB2: або тип каже "zip", або суфікс в адресі (#81:
+        // application/octet-stream з .../book.fb2.zip).
+        val zippedFb2 = link.format == "fb2" &&
+            (t.contains("zip") || link.href.substringBefore('?').substringBefore('#')
+                .lowercase().endsWith(".fb2.zip"))
+        return if (zippedFb2) "fb2.zip" else link.format
     }
 
     /** Batch priority: FB2, zipped FB2, EPUB, other book formats, TXT, archives/unknown. */

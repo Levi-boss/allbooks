@@ -66,7 +66,9 @@ data class Link(
      *  параметри ("text/plain; charset=utf-8") і верхній регістр
      *  ("APPLICATION/FB2+XML"), а невідомий тип — сміття після "/".
      *  text/plain — це txt: інакше файл зберігався як ".plain" і читалка
-     *  його не відкривала. */
+     *  його не відкривала. application/octet-stream не несе формату сам,
+     *  тому береться розширення з URL (#81): каталоги часто віддають
+     *  книги як octet-stream і покладаються на суфікс в адресі. */
     val format: String
         get() {
             val t = type.substringBefore(';').trim().lowercase()
@@ -90,9 +92,23 @@ data class Link(
                 t.contains("msword") -> "doc"
                 t.contains("rtf") -> "rtf"
                 t.contains("text/plain") || t.contains("txt") -> "txt"
+                t == "application/octet-stream" -> hrefFormat() ?: "octetstream"
                 else -> t.substringAfter('/')
                     .filter { it in 'a'..'z' || it in '0'..'9' || it == '.' }
                     .ifEmpty { "bin" }
             }
         }
+
+    /** Розширення з адреси посилання (#81). Береться тільки суфікс шляху
+     *  (без запиту і фрагмента); ".fb2.zip" дає "fb2", а не "zip".
+     *  Повертає null, коли в адресі розширення немає або воно сміття. */
+    private fun hrefFormat(): String? {
+        val path = href.substringBefore('?').substringBefore('#').lowercase()
+        if (path.endsWith(".fb2.zip")) return "fb2"
+        val ext = path.substringAfterLast('.', "")
+        if (ext.isEmpty() || ext.contains('/')) return null
+        val clean = ext.filter { it in 'a'..'z' || it in '0'..'9' }
+        if (clean.isEmpty() || clean != ext || clean.length > 10) return null
+        return clean
+    }
 }
