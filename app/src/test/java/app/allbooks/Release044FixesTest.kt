@@ -164,8 +164,10 @@ class Release044FixesTest {
             if (catalogsSaveOk) catalogs = list
             return catalogsSaveOk
         }
-        override fun loadSubscriptions() = subs
-        override fun saveSubscriptions(list: List<Subscription>): Boolean {
+        var beforeSubscriptionsUpdate: () -> Unit = {}
+        override fun updateSubscriptions(transform: (List<Subscription>) -> List<Subscription>): Boolean {
+            beforeSubscriptionsUpdate()
+            val list = transform(subs)
             if (subsSaveOk) subs = list
             return subsSaveOk
         }
@@ -213,6 +215,18 @@ class Release044FixesTest {
             )
             assertEquals(1, r.favourites)
         }
+    }
+
+    @Test
+    fun backupImport_usesLatestSubscriptionsWithoutReplacingCredentials() {
+        val stores = FakeStores(subsSaveOk = true)
+        val live = sub("https://c.example/a", pass = "live-password")
+            .copy(includeKeywords = "live-filter", authHost = "trusted.example")
+        stores.subs = listOf(sub("https://example/deleted"))
+        stores.beforeSubscriptionsUpdate = { stores.subs = listOf(live) }
+        val result = Backup.importData(backupJson, stores)
+        assertEquals(0, result.subscriptions)
+        assertEquals(listOf(live), stores.subs)
     }
 
     @Test

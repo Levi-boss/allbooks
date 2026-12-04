@@ -514,7 +514,9 @@ fun CatalogScreen() {
         // відписка воскрешає підписки, видалені на екрані «Підписки».
         val stored = SubscriptionsStore.load(context)
         if (stored.any { it.url == url }) {
-            if (!SubscriptionsStore.save(context, stored.filterNot { it.url == url })) {
+            if (!SubscriptionsStore.update(context) { current ->
+                    current.filterNot { it.url == url }
+                }) {
                 Toast.makeText(context, s.subsSaveFailed, Toast.LENGTH_SHORT).show()
                 return
             }
@@ -538,14 +540,9 @@ fun CatalogScreen() {
             } catch (e: Exception) {
                 emptySet()
             }
-            val current = SubscriptionsStore.load(context)
-            if (current.any { it.url == url }) {
-                vm.refreshSubscriptions()
-                return@launch
-            }
-            if (!SubscriptionsStore.save(
-                context,
-                current + Subscription(
+            if (!SubscriptionsStore.update(context) { current ->
+                if (current.any { it.url == url }) current
+                else current + Subscription(
                     type = type, name = name, url = url,
                     knownIds = baseline, newIds = emptySet(),
                     lastCheck = System.currentTimeMillis(),
@@ -553,7 +550,7 @@ fun CatalogScreen() {
                     pass = pass ?: "",
                     authHost = vm.detailAuthHost() ?: ""
                 )
-            )) {
+            }) {
                 Toast.makeText(context, s.savePasswordFailed, Toast.LENGTH_SHORT).show()
                 return@launch
             }

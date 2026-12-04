@@ -37,8 +37,7 @@ object Backup {
     internal interface Stores {
         fun loadCatalogs(): List<Catalog>
         fun saveCatalogs(list: List<Catalog>): Boolean
-        fun loadSubscriptions(): List<Subscription>
-        fun saveSubscriptions(list: List<Subscription>): Boolean
+        fun updateSubscriptions(transform: (List<Subscription>) -> List<Subscription>): Boolean
         fun loadFavourites(): List<Favourite>
         fun saveFavourites(list: List<Favourite>)
         fun importReader(
@@ -51,8 +50,8 @@ object Backup {
     private class ContextStores(private val c: Context) : Stores {
         override fun loadCatalogs() = CustomStore.load(c)
         override fun saveCatalogs(list: List<Catalog>) = CustomStore.save(c, list)
-        override fun loadSubscriptions() = SubscriptionsStore.load(c)
-        override fun saveSubscriptions(list: List<Subscription>) = SubscriptionsStore.save(c, list)
+        override fun updateSubscriptions(transform: (List<Subscription>) -> List<Subscription>) =
+            SubscriptionsStore.update(c, transform)
         override fun loadFavourites() = FavouritesStore.load(c)
         override fun saveFavourites(list: List<Favourite>) = FavouritesStore.save(c, list)
         override fun importReader(
@@ -230,31 +229,34 @@ object Backup {
         }
 
         root.optJSONArray("subscriptions")?.let { arr ->
-            val current = stores.loadSubscriptions().toMutableList()
-            val haveUrls = current.map { it.url }.toMutableSet()
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                val url = o.optString("url", "").trim()
-                if (url.isBlank() || url in haveUrls) continue
-                current.add(
-                    Subscription(
-                        type = o.optString("type", "author"),
-                        name = o.optString("name", ""),
-                        url = url,
-                        knownIds = o.optStringSet("known_ids"),
-                        newIds = o.optStringSet("new_ids"),
-                        lastCheck = o.optLong("last_check", 0L),
-                        user = o.optString("user", ""),
-                        includeKeywords = o.optString("keywords", ""),
-                        preferredFormat = o.optString("format", "").ifBlank { null },
-                        autoDownload = o.optBoolean("auto_download", false),
-                        authHost = o.optString("auth_host", "")
+            val saved = stores.updateSubscriptions { existing ->
+                val current = existing.toMutableList()
+                val haveUrls = current.map { it.url }.toMutableSet()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val url = o.optString("url", "").trim()
+                    if (url.isBlank() || url in haveUrls) continue
+                    current.add(
+                        Subscription(
+                            type = o.optString("type", "author"),
+                            name = o.optString("name", ""),
+                            url = url,
+                            knownIds = o.optStringSet("known_ids"),
+                            newIds = o.optStringSet("new_ids"),
+                            lastCheck = o.optLong("last_check", 0L),
+                            user = o.optString("user", ""),
+                            includeKeywords = o.optString("keywords", ""),
+                            preferredFormat = o.optString("format", "").ifBlank { null },
+                            autoDownload = o.optBoolean("auto_download", false),
+                            authHost = o.optString("auth_host", "")
+                        )
                     )
-                )
-                haveUrls.add(url)
-                addedSubs++
+                    haveUrls.add(url)
+                    addedSubs++
+                }
+                current
             }
-            if (addedSubs > 0 && !stores.saveSubscriptions(current)) {
+            if (addedSubs > 0 && !saved) {
                 failed += "subscriptions"
                 addedSubs = 0
             }

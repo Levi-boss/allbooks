@@ -25,9 +25,13 @@ data class Subscription(
 object SubscriptionsStore {
     private const val PREFS = "allbooks_subscriptions"
     private const val KEY = "subs"
+    private val lock = Any()
 
-    fun load(c: Context): List<Subscription> {
-        val raw = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "") ?: ""
+    fun load(c: Context): List<Subscription> = synchronized(lock) {
+        decode(c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "") ?: "")
+    }
+
+    internal fun decode(raw: String, decrypt: (String) -> String = SecretBox::decrypt): List<Subscription> {
         return raw.lines().mapNotNull { line ->
             // Формат: тип|назва|адреса|відомі id через кому|нові id через кому|час перевірки|логін|пароль|ключові слова|формат|автозавантаження (1/0)|хост пароля
             val parts = line.split('|')
@@ -42,7 +46,7 @@ object SubscriptionsStore {
                 user = parts.getOrNull(6) ?: "",
                 // Пароль зберігається зашифрованим (SecretBox); старі
                 // незашифровані значення читаються як є.
-                pass = SecretBox.decrypt(parts.getOrNull(7) ?: ""),
+                pass = decrypt(parts.getOrNull(7) ?: ""),
                 includeKeywords = parts.getOrNull(8) ?: "",
                 preferredFormat = parts.getOrNull(9)?.ifBlank { null },
                 autoDownload = parts.getOrNull(10) == "1",
@@ -72,13 +76,36 @@ object SubscriptionsStore {
     /** False — НОВИЙ пароль не зашифрувався, нічого не записано:
      *  відкритим текстом пароль не зберігаємо ніколи. Незмінені паролі
      *  наново не шифруються (SecretBox.seal), тож збій сховища ключів
-     *  не блокує збереження дат перевірки, видалення і фільтрів (B1, B2). */
-    fun save(c: Context, list: List<Subscription>): Boolean {
+     *  не блокує збереження дат перевірки, видалення і фільтрів (B1, B2).
+     *  Replaces intentionally; read-modify-write callers must use update instead. */
+    fun save(c: Context, list: List<Subscription>): Boolean = update(c) { list }
+
+    /** Transform the latest state while holding the same lock through password
+     * sealing and the synchronous in-memory SharedPreferences publication.
+     * Callbacks must be short: never perform network requests here. */
+    fun update(c: Context, transform: (List<Subscription>) -> List<Subscription>): Boolean {
         val prefs = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val raw = encode(list, storedPasswords(prefs.getString(KEY, "") ?: ""), SecretBox::seal)
-            ?: return false
-        prefs.edit().putString(KEY, raw).apply()
-        return true
+        return update(
+            read = { prefs.getString(KEY, "") ?: "" },
+            write = { prefs.edit().putString(KEY, it).apply() },
+            transform = transform
+        )
+    }
+
+    // Internal persistence seam: production and race tests exercise the same lock,
+    // codec and fail-closed write, without Android stubs or a real keystore.
+    internal fun update(
+        read: () -> String,
+        write: (String) -> Unit,
+        decrypt: (String) -> String = SecretBox::decrypt,
+        seal: (String, String?) -> String? = SecretBox::seal,
+        transform: (List<Subscription>) -> List<Subscription>
+    ): Boolean = synchronized(lock) {
+        val raw = read()
+        val next = transform(decode(raw, decrypt))
+        val encoded = encode(next, storedPasswords(raw), seal) ?: return@synchronized false
+        write(encoded)
+        true
     }
 
     /** Збережене на диску значення пароля (як є, без розшифрування) за адресою. */
