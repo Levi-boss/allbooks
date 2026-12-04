@@ -22,13 +22,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # Use maintained automation, not scripts from a potentially older release tag.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.repository.default_branch }}
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
+          problem-matcher: true
       - name: Verify attached APK and update only the verification section
         env:
           GH_TOKEN: ${{ github.token }}
@@ -43,7 +44,7 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --release-tag "$RELEASE_TAG" \
             --apksigner "$AS"
           cat release-verification.md >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Release-verification
           path: release-verification.md
