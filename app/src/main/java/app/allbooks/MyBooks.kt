@@ -53,43 +53,65 @@ object MyBooks {
         // "plain" — старі TXT, збережені як .plain до виправлення text/plain:
         // їх треба показувати в «Моїх книгах» і відкривати вбудованою читалкою.
         "fb2", "epub", "mobi", "pdf", "txt", "plain", "rtf", "djvu", "html", "htm",
-        "cbz", "cbr", "zip", "doc", "docx"
+        "cbz", "cbr", "zip", "rar", "doc", "docx", "azw"
     )
 
-    fun isBookFile(name: String): Boolean {
-        val lower = name.lowercase()
-        if (lower.endsWith(".fb2.zip")) return true
-        val ext = lower.substringAfterLast('.', "")
-        return ext in BOOK_EXTS
+    // MIME-derived suffixes written by older versions. Keep the original file/URI:
+    // only recognition, display titles and external MIME selection are normalized.
+    private val LEGACY_EXTENSIONS = mapOf(
+        "x-cbz" to "cbz",
+        "xcbz" to "cbz",
+        "x-cbr" to "cbr",
+        "xcbr" to "cbr",
+        "vnd.openxmlformats-officedocument.wordprocessingml.document" to "docx",
+        "vnd.openxmlformatsofficedocument.wordprocessingml.document" to "docx",
+        "x-rar-compressed" to "rar",
+        "xrarcompressed" to "rar",
+        "vnd.rar" to "rar"
+    )
+
+    private fun fileSuffix(fileName: String): String {
+        val lower = fileName.lowercase()
+        if (lower.endsWith(".fb2.zip")) return "fb2.zip"
+        return LEGACY_EXTENSIONS.keys.firstOrNull { lower.endsWith(".$it") }
+            ?: lower.substringAfterLast('.', "")
     }
 
-    /** Назва без розширення (для "книга.fb2.zip" — без ".fb2.zip"). */
+    private fun normalizedExtension(fileName: String): String {
+        val suffix = fileSuffix(fileName)
+        return LEGACY_EXTENSIONS[suffix] ?: suffix
+    }
+
+    fun isBookFile(name: String): Boolean {
+        val ext = normalizedExtension(name)
+        return ext == "fb2.zip" || ext in BOOK_EXTS
+    }
+
+    /** Strip the full suffix, including old MIME-derived multi-part extensions. */
     fun displayName(fileName: String): String {
-        val lower = fileName.lowercase()
-        val base = if (lower.endsWith(".fb2.zip")) fileName.dropLast(8)
-        else fileName.substringBeforeLast('.', fileName)
+        val suffix = fileSuffix(fileName)
+        val base = if (suffix.isEmpty()) fileName.substringBeforeLast('.', fileName)
+        else fileName.dropLast(suffix.length + 1)
         return base.ifBlank { fileName }
     }
 
-    fun mimeFor(fileName: String): String {
-        val lower = fileName.lowercase()
-        return when {
-            lower.endsWith(".fb2.zip") -> "application/zip"
-            lower.endsWith(".fb2") -> "application/x-fictionbook+xml"
-            lower.endsWith(".epub") -> "application/epub+zip"
-            lower.endsWith(".mobi") -> "application/x-mobipocket-ebook"
-            lower.endsWith(".pdf") -> "application/pdf"
-            lower.endsWith(".cbz") -> "application/vnd.comicbook+zip"
-            lower.endsWith(".cbr") -> "application/vnd.comicbook-rar"
-            lower.endsWith(".zip") -> "application/zip"
-            lower.endsWith(".doc") -> "application/msword"
-            lower.endsWith(".docx") -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-            lower.endsWith(".txt") || lower.endsWith(".plain") -> "text/plain"
-            lower.endsWith(".rtf") -> "application/rtf"
-            lower.endsWith(".djvu") -> "image/vnd.djvu"
-            lower.endsWith(".html") || lower.endsWith(".htm") -> "text/html"
-            else -> "application/octet-stream"
-        }
+    fun mimeFor(fileName: String): String = when (normalizedExtension(fileName)) {
+        "fb2.zip", "zip" -> "application/zip"
+        "fb2" -> "application/x-fictionbook+xml"
+        "epub" -> "application/epub+zip"
+        "mobi" -> "application/x-mobipocket-ebook"
+        "azw" -> "application/vnd.amazon.ebook"
+        "pdf" -> "application/pdf"
+        "cbz" -> "application/vnd.comicbook+zip"
+        "cbr" -> "application/vnd.comicbook-rar"
+        "rar" -> "application/vnd.rar"
+        "doc" -> "application/msword"
+        "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        "txt", "plain" -> "text/plain"
+        "rtf" -> "application/rtf"
+        "djvu" -> "image/vnd.djvu"
+        "html", "htm" -> "text/html"
+        else -> "application/octet-stream"
     }
 
     fun formatSize(size: Long, s: AppStrings): String {
