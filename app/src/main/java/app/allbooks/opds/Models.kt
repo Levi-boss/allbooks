@@ -76,6 +76,7 @@ data class Link(
                 t == "application/x-cbr" || t == "application/cbr" ||
                     t == "application/vnd.comicbook-rar" -> "cbr"
                 t.contains("cbz") || t.contains("comicbook") -> "cbz"
+                t == "application/x-rar-compressed" || t == "application/vnd.rar" -> "rar"
                 // FB2/EPUB/CBZ are ZIP-based book formats; other ZIPs stay archives.
                 t.contains("zip") -> "zip"
                 t.contains("mobi") -> "mobi"

@@ -392,18 +392,18 @@ object Downloads {
         return if (link.format == "fb2" && t.contains("zip")) "fb2.zip" else link.format
     }
 
-    /** Формат для пакетного завантаження: fb2, потім fb2.zip, epub, txt, інше. */
+    /** Batch priority: FB2, zipped FB2, EPUB, other book formats, TXT, archives/unknown. */
     fun preferredLink(entry: Entry): Link? {
         val links = entry.links.filter { it.isAcquisition }
         if (links.isEmpty()) return null
         fun rank(l: Link): Int {
             val t = l.type.substringBefore(';').trim().lowercase()
-            return when {
-                l.format == "fb2" && !t.contains("zip") -> 0
-                l.format == "fb2" -> 1
-                t.contains("epub") -> 2
-                t.contains("txt") -> 3
-                else -> 4
+            return when (l.format) {
+                "fb2" -> if (t.contains("zip")) 1 else 0
+                "epub" -> 2
+                "mobi", "pdf", "djvu", "cbz", "cbr", "doc", "docx", "rtf", "html", "htm" -> 3
+                "txt" -> 4
+                else -> 5
             }
         }
         return links.minByOrNull { rank(it) }
