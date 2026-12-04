@@ -20,7 +20,7 @@
 <ul>
 <li>Daily background check for new books by an author, series or search</li>
 <li>Keyword and format filters, NEW badges, optional notifications</li>
-<li>Optional auto-download of new books (Wi-Fi only, at most 5 per check)</li>
+<li>Optional auto-download of new books (unmetered network only, at most 5 books per subscription per check)</li>
 </ul>
 <p><b>Privacy and network</b></p>
 <ul>
@@ -29,5 +29,5 @@
 <li>Catalog and proxy passwords are encrypted with the Android Keystore and are never written to backups</li>
 <li>Backup and restore of settings, catalogs and subscriptions as a JSON file</li>
 </ul>
-<p>Interface languages: Ukrainian, English, Russian. Themes: system, light, dark, AMOLED black, Material You.</p>
+<p>Interface languages: Ukrainian, English, Russian. Themes: system, light, dark, AMOLED black. Material You colors on Android 12+.</p>
 <p>The app only shows what the catalogs you choose provide. Please respect the copyright laws of your country.</p>
