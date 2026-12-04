@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.9 — 2026-12-04
+
+- Fixed: FictionBook MIME types (application/x-fictionbook+xml, application/x-fictionbook+zip and friends) are now recognised as FB2, so such books get the .fb2 name and the FB2 download priority
+- Fixed: a subscription preferring fb2 now matches FictionBook links too — the format filter compares the normalised format instead of a substring of the raw MIME type
+- F-Droid: store descriptions, screenshots and changelogs are now in the repository (fastlane/metadata/android, en-US, uk, ru-RU) for the F-Droid listing
+- Release: versionCode is a literal number in the build script now (appVersionCode = 409), checked at build time against the version name, so F-Droid can read it without running Gradle
+- Tests: 75 unit tests (was 72)
+
 ## 0.4.8 — 2026-12-03
 
 - Fixed: TXT books already saved as .plain now open in the built-in reader and appear in My Books. 0.4.7 only reported the extension as supported — the reader had no parser for it and My Books did not treat it as a book
