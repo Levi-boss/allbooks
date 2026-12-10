@@ -122,7 +122,7 @@ class MainActivity : ComponentActivity() {
         Downloads.migrateToRoomIfNeeded(this)
         ThemeChoice.set(SettingsStore.load(this).theme)
         ThemeChoice.setAmoledMode(SettingsStore.load(this).amoled)
-        ThemeChoice.setColors(SettingsStore.load(this).colors)
+        ThemeChoice.setColorsMode(SettingsStore.load(this).colors)
         // Фонова перевірка підписок (раз на день). Сповіщення про нові
         // книги — окремий перемикач; вимкнені сповіщення перевірку,
         // мітки «НОВЕ» й автозавантаження не зупиняють.
@@ -162,7 +162,7 @@ object ThemeChoice {
         amoled = v
     }
 
-    fun setColors(c: String) {
+    fun setColorsMode(c: String) {
         colors = c
     }
 }
@@ -307,7 +307,7 @@ fun CatalogScreen() {
     }
 
     LaunchedEffect(settings.colors) {
-        ThemeChoice.setColors(settings.colors)
+        ThemeChoice.setColorsMode(settings.colors)
     }
 
     // Нова стрічка — ховаємо поле пошуку в ній (як було при зміні current).
