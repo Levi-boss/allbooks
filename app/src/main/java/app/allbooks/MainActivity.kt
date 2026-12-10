@@ -34,7 +34,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -42,7 +41,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -666,9 +665,16 @@ fun CatalogScreen() {
             if (sel == null && uiState.isHome && lastRead != null &&
                 !globalSearch.searching && globalSearch.sections.isEmpty()
             ) {
-                FloatingActionButton(onClick = { onContinueReading() }) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = s.continueReading)
-                }
+                ExtendedFloatingActionButton(
+                    onClick = { onContinueReading() },
+                    icon = {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_book_open),
+                            contentDescription = null
+                        )
+                    },
+                    text = { Text(s.continueReading) }
+                )
             }
         },
         topBar = {
