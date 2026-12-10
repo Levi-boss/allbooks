@@ -33,7 +33,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -43,31 +42,25 @@ import app.allbooks.opds.Entry
 import app.allbooks.opds.Feed
 import coil.compose.AsyncImage
 
-/** Кольорова плашка формату, як у Library: FB2 — червона, HTML — синя і т.д. */
+/** Плашка формату книги: один тон для всіх форматів, завантажений — з галочкою. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FormatChip(format: String, downloaded: Boolean = false, onClick: () -> Unit) {
-    val color = if (downloaded) Color(0xFF9E9E9E) else when (format.uppercase()) {
-        "FB2" -> Color(0xFFE53935)
-        "HTML" -> Color(0xFF1E88E5)
-        "TXT" -> Color(0xFF43A047)
-        "RTF" -> Color(0xFF9E9D24)
-        "EPUB" -> Color(0xFF8E24AA)
-        "MOBI" -> Color(0xFFD81B60)
-        else -> Color(0xFF757575)
-    }
     Button(
         onClick = onClick,
         colors = ButtonDefaults.buttonColors(
-            containerColor = color,
-            contentColor = Color.White
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
         ),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
         modifier = Modifier
-            .height(32.dp)
+            .height(48.dp)
             .padding(end = 6.dp, bottom = 6.dp)
     ) {
-        Text("⬇ " + format.uppercase(), style = MaterialTheme.typography.labelMedium)
+        Text(
+            (if (downloaded) "✓ " else "⬇ ") + format.uppercase(),
+            style = MaterialTheme.typography.labelMedium
+        )
     }
 }
 
