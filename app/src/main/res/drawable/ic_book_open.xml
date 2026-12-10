@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Розкрита книга — значок «Продовжити читання» (пункт 3 дизайну).
+     Дві сторінки із зазором-корінцем посередині; колір береться
+     з tint значка, тому заливка чорна. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M2,4 L11,6 L11,20 L2,18 Z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M13,6 L22,4 L22,18 L13,20 Z" />
+</vector>
