@@ -30,17 +30,27 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.text.ClickableText
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -63,6 +73,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -1260,6 +1271,9 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
     var failed by remember { mutableStateOf(false) }
     var fontSize by remember { mutableStateOf(ReaderStore.fontSize(context)) }
     var theme by remember { mutableStateOf(ReaderStore.theme(context)) }
+    // Верхня панель ховається дотиком по тексту (і знову показується):
+    // анімацій у читалці нема, тому просто умовний topBar.
+    var barsVisible by remember { mutableStateOf(true) }
     val focusRequester = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     val savedPos = remember(book) { ReaderStore.position(context, book) }
@@ -1441,69 +1455,115 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
             },
         containerColor = bgColor,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(book.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                },
-                navigationIcon = {
-                    TextButton(
-                        onClick = { savePosition(); onBack() },
-                        contentPadding = PaddingValues(horizontal = 4.dp)
-                    ) { Text(s.back) }
-                },
-                actions = {
-                    TextButton(
-                        onClick = { showSheet = true },
-                        contentPadding = PaddingValues(horizontal = 4.dp)
-                    ) { Text(s.tableOfContents) }
-                    if (blocks != null) {
-                        TextButton(onClick = {
-                            val items = blocks!!
-                            val idx = currentBlockIndex
-                                .coerceIn(0, items.lastIndex)
-                            val text = when (val b = items[idx]) {
-                                is Block.Heading -> b.text
-                                is Block.Para -> b.text
+            // Однотипні значки з підказками (довгий дотик) замість суміші
+            // слів і символів. Кнопки «E-Ink» на панелі більше нема — фон
+            // E-Ink вибирається в листі «Зміст» разом з іншими фонами.
+            if (barsVisible) {
+                TopAppBar(
+                    title = {
+                        Text(book.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    },
+                    navigationIcon = {
+                        TooltipBox(
+                            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+                            tooltip = { PlainTooltip { Text(s.back) } },
+                            state = rememberTooltipState()
+                        ) {
+                            IconButton(onClick = { savePosition(); onBack() }) {
+                                Icon(Icons.Filled.ArrowBack, contentDescription = s.back)
                             }
-                            ReaderStore.toggleBookmark(context, book, idx, text)
-                            markList = ReaderStore.bookmarks(context, book)
-                        },
-                            contentPadding = PaddingValues(horizontal = 4.dp)
-                        ) { Text(if (currentBookmarked) "★" else "☆") }
-                    }
-                    TextButton(onClick = {
-                        theme = if (theme == "night") "day" else "night"
-                        ReaderStore.saveTheme(context, theme)
+                        }
                     },
-                        contentPadding = PaddingValues(horizontal = 4.dp)
-                    ) { Text(if (theme == "night") "☀" else "☾") }
-                    // Тісні відступи (4dp) в УСІХ кнопок панелі: за замовчуванням
-                    // (16dp) шість кнопок + «Назад» не влазять у 360dp — назва
-                    // книги стискається в нуль і «Зміст» наїжджає на «Назад».
-                    TextButton(
-                        onClick = {
-                            theme = if (theme == "eink") "day" else "eink"
-                            ReaderStore.saveTheme(context, theme)
-                        },
-                        contentPadding = PaddingValues(horizontal = 4.dp)
-                    ) { Text("E-Ink") }
-                    TextButton(onClick = {
-                        fontSize = (fontSize - 2f).coerceAtLeast(12f)
-                        ReaderStore.saveFontSize(context, fontSize)
+                    actions = {
+                        TooltipBox(
+                            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+                            tooltip = { PlainTooltip { Text(s.tableOfContents) } },
+                            state = rememberTooltipState()
+                        ) {
+                            IconButton(onClick = { showSheet = true }) {
+                                Icon(Icons.Filled.List, contentDescription = s.tableOfContents)
+                            }
+                        }
+                        if (blocks != null) {
+                            TooltipBox(
+                                positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+                                tooltip = { PlainTooltip { Text(s.bookmarks) } },
+                                state = rememberTooltipState()
+                            ) {
+                                IconButton(onClick = {
+                                    val items = blocks!!
+                                    val idx = currentBlockIndex
+                                        .coerceIn(0, items.lastIndex)
+                                    val text = when (val b = items[idx]) {
+                                        is Block.Heading -> b.text
+                                        is Block.Para -> b.text
+                                    }
+                                    ReaderStore.toggleBookmark(context, book, idx, text)
+                                    markList = ReaderStore.bookmarks(context, book)
+                                }) {
+                                    Icon(
+                                        Icons.Filled.Star,
+                                        contentDescription = s.bookmarks,
+                                        tint = if (currentBookmarked) MaterialTheme.colorScheme.primary
+                                            else LocalContentColor.current
+                                    )
+                                }
+                            }
+                        }
+                        TooltipBox(
+                            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+                            tooltip = { PlainTooltip { Text(s.readerBgNight) } },
+                            state = rememberTooltipState()
+                        ) {
+                            IconButton(onClick = {
+                                theme = if (theme == "night") "day" else "night"
+                                ReaderStore.saveTheme(context, theme)
+                            }) {
+                                Icon(
+                                    painter = painterResource(
+                                        if (theme == "night") R.drawable.ic_sun
+                                        else R.drawable.ic_moon
+                                    ),
+                                    contentDescription = s.readerBgNight
+                                )
+                            }
+                        }
+                        TooltipBox(
+                            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+                            tooltip = { PlainTooltip { Text(s.readerFontSmaller) } },
+                            state = rememberTooltipState()
+                        ) {
+                            IconButton(onClick = {
+                                fontSize = (fontSize - 2f).coerceAtLeast(12f)
+                                ReaderStore.saveFontSize(context, fontSize)
+                            }) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_text_smaller),
+                                    contentDescription = s.readerFontSmaller
+                                )
+                            }
+                        }
+                        TooltipBox(
+                            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+                            tooltip = { PlainTooltip { Text(s.readerFontLarger) } },
+                            state = rememberTooltipState()
+                        ) {
+                            IconButton(onClick = {
+                                fontSize = (fontSize + 2f).coerceAtMost(32f)
+                                ReaderStore.saveFontSize(context, fontSize)
+                            }) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_text_larger),
+                                    contentDescription = s.readerFontLarger
+                                )
+                            }
+                        }
                     },
-                        contentPadding = PaddingValues(horizontal = 4.dp)
-                    ) { Text("A−") }
-                    TextButton(onClick = {
-                        fontSize = (fontSize + 2f).coerceAtMost(32f)
-                        ReaderStore.saveFontSize(context, fontSize)
-                    },
-                        contentPadding = PaddingValues(horizontal = 4.dp)
-                    ) { Text("A+") }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = barColor
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = barColor
+                    )
                 )
-            )
+            }
         }
     ) { padding ->
         when {
@@ -1585,18 +1645,28 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                                                 detectTapGestures { offset ->
                                                     val w = size.width
                                                     val total = pageList.size
-                                                    val target = when {
-                                                        offset.x < w / 3 ->
-                                                            (pageIndex - 1).coerceAtLeast(0)
-                                                        offset.x > 2 * w / 3 ->
-                                                            (pageIndex + 1)
-                                                                .coerceAtMost(total - 1)
-                                                        else -> pageIndex
-                                                    }
-                                                    if (target != pageIndex) {
-                                                        scope.launch {
-                                                            pagerState.scrollToPage(target)
+                                                    when {
+                                                        offset.x < w / 3 -> {
+                                                            val target = (pageIndex - 1)
+                                                                .coerceAtLeast(0)
+                                                            if (target != pageIndex) {
+                                                                scope.launch {
+                                                                    pagerState.scrollToPage(target)
+                                                                }
+                                                            }
                                                         }
+                                                        offset.x > 2 * w / 3 -> {
+                                                            val target = (pageIndex + 1)
+                                                                .coerceAtMost(total - 1)
+                                                            if (target != pageIndex) {
+                                                                scope.launch {
+                                                                    pagerState.scrollToPage(target)
+                                                                }
+                                                            }
+                                                        }
+                                                        // Дотик по центру — показати/сховати
+                                                        // верхню панель (гортання — лише краями).
+                                                        else -> barsVisible = !barsVisible
                                                     }
                                                 }
                                             }
@@ -1636,7 +1706,12 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                 val items = blocks!!
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize().padding(padding),
+                    modifier = Modifier.fillMaxSize().padding(padding)
+                        .pointerInput(Unit) {
+                            // Дотик по тексту — показати/сховати верхню панель.
+                            // Виноски (ClickableText) обробляють дотик самі.
+                            detectTapGestures(onTap = { barsVisible = !barsVisible })
+                        },
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
                 ) {
                     itemsIndexed(items, key = { index, _ -> index }) { _, block ->

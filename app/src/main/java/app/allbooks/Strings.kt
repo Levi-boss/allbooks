@@ -168,6 +168,8 @@ data class AppStrings(
     val readerBgEink: String,
     val readerBgPaper: String,
     val readerBgSepia: String,
+    val readerFontSmaller: String,
+    val readerFontLarger: String,
     val openWith: String,
     val downloadAgain: String,
 ) {
@@ -369,6 +371,8 @@ object AppLanguages {
         readerBgEink = "E-Ink",
         readerBgPaper = "Paper",
         readerBgSepia = "Sepia",
+        readerFontSmaller = "Smaller font",
+        readerFontLarger = "Larger font",
         openWith = "Open in…",
         downloadAgain = "Download again",
     )
@@ -534,6 +538,8 @@ object AppLanguages {
         readerBgEink = "E-Ink",
         readerBgPaper = "Папір",
         readerBgSepia = "Сепія",
+        readerFontSmaller = "Менший шрифт",
+        readerFontLarger = "Більший шрифт",
         openWith = "Відкрити в…",
         downloadAgain = "Скачати знову",
     )
@@ -699,6 +705,8 @@ object AppLanguages {
         readerBgEink = "E-Ink",
         readerBgPaper = "Бумага",
         readerBgSepia = "Сепия",
+        readerFontSmaller = "Меньший шрифт",
+        readerFontLarger = "Больший шрифт",
         openWith = "Открыть в…",
         downloadAgain = "Скачать снова",
     )
