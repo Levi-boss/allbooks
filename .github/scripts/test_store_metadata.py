@@ -50,7 +50,12 @@ class StoreMetadataTest(unittest.TestCase):
         self.assertRegex(subscriptions, r"AUTO_MAX_PER_SUB\s*=\s*5\b")
         self.assertIn("cm.isActiveNetworkMetered", subscriptions)
         self.assertIn("fresh.take(AUTO_MAX_PER_SUB)", subscriptions)
-        self.assertIn("dynamic = true", (source / "MainActivity.kt").read_text())
+        # Material You лишається типовим: перемикач «Кольори» за
+        # замовчуванням dynamic, а MainActivity вмикає dynamic за ним.
+        main = (source / "MainActivity.kt").read_text()
+        self.assertIn('dynamic = ThemeChoice.colors == "dynamic"', main)
+        net = (source / "net/Net.kt").read_text()
+        self.assertIn('val colors: String = "dynamic"', net)
         theme = (source / "Theme.kt").read_text()
         self.assertIn("Build.VERSION.SDK_INT >= Build.VERSION_CODES.S", theme)
 
