@@ -65,6 +65,7 @@ fun SettingsScreen(
     var notifyNewBooks by remember { mutableStateOf(settings.notifyNewBooks) }
     var theme by remember { mutableStateOf(settings.theme) }
     var amoled by remember { mutableStateOf(settings.amoled) }
+    var colors by remember { mutableStateOf(settings.colors) }
     var startCatalog by remember { mutableStateOf(settings.startCatalog) }
     var folder by remember { mutableStateOf(settings.downloadFolder) }
     var safFolderUri by remember { mutableStateOf(settings.safFolderUri) }
@@ -99,7 +100,8 @@ fun SettingsScreen(
         // Сітка/список не має свого стану на цьому екрані — беремо
         // збережене значення, інакше будь-яке збереження скидає сітку.
         feedGrid = settings.feedGrid,
-        amoled = amoled
+        amoled = amoled,
+        colors = colors
     )
 
     fun save() {
@@ -117,6 +119,7 @@ fun SettingsScreen(
         notifyNewBooks = ns.notifyNewBooks
         theme = ns.theme
         amoled = ns.amoled
+        colors = ns.colors
         startCatalog = ns.startCatalog
         folder = ns.downloadFolder
         onSettingsChange(ns)
@@ -186,6 +189,12 @@ fun SettingsScreen(
     fun selectTheme(value: String) {
         theme = value
         onSettingsChange(buildSettings().copy(theme = value))
+    }
+
+    // Кольори застосовуємо одразу, як і тему, — без кнопки «Зберегти».
+    fun selectColors(value: String) {
+        colors = value
+        onSettingsChange(buildSettings().copy(colors = value))
     }
 
     // Вибір папки через файловий менеджер (SAF): система дає застосунку
@@ -272,6 +281,25 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     RadioButton(selected = theme == value, onClick = { selectTheme(value) })
+                    Text(label, modifier = Modifier.padding(start = 8.dp))
+                }
+            }
+
+            Spacer(Modifier.height(24.dp))
+            Text(s.colorsTitle, style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+            for ((value, label) in listOf(
+                "brand" to s.colorsBrand,
+                "dynamic" to s.colorsDynamic
+            )) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { selectColors(value) }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(selected = colors == value, onClick = { selectColors(value) })
                     Text(label, modifier = Modifier.padding(start = 8.dp))
                 }
             }

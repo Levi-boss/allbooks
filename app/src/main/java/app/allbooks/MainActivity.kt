@@ -122,6 +122,7 @@ class MainActivity : ComponentActivity() {
         Downloads.migrateToRoomIfNeeded(this)
         ThemeChoice.set(SettingsStore.load(this).theme)
         ThemeChoice.setAmoledMode(SettingsStore.load(this).amoled)
+        ThemeChoice.setColors(SettingsStore.load(this).colors)
         // Фонова перевірка підписок (раз на день). Сповіщення про нові
         // книги — окремий перемикач; вимкнені сповіщення перевірку,
         // мітки «НОВЕ» й автозавантаження не зупиняють.
@@ -129,7 +130,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val dark = themeIsDark(ThemeChoice.theme)
-            AllBooksTheme(dark = dark, amoled = ThemeChoice.amoled, dynamic = true) {
+            AllBooksTheme(
+                dark = dark,
+                amoled = ThemeChoice.amoled,
+                dynamic = ThemeChoice.colors == "dynamic",
+                brand = ThemeChoice.colors == "brand"
+            ) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     CatalogScreen()
                 }
@@ -138,11 +144,14 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** Вибір теми: "system" (як у телефоні), "light", "dark". */
+/** Вибір теми: "system" (як у телефоні), "light", "dark";
+ *  кольори: "dynamic" (Material You зі шпалер), "brand" (фірмовий червоний). */
 object ThemeChoice {
     var theme by mutableStateOf("system")
         private set
     var amoled by mutableStateOf(false)
+        private set
+    var colors by mutableStateOf("dynamic")
         private set
 
     fun set(t: String) {
@@ -151,6 +160,10 @@ object ThemeChoice {
 
     fun setAmoledMode(v: Boolean) {
         amoled = v
+    }
+
+    fun setColors(c: String) {
+        colors = c
     }
 }
 
@@ -291,6 +304,10 @@ fun CatalogScreen() {
 
     LaunchedEffect(settings.amoled) {
         ThemeChoice.setAmoledMode(settings.amoled)
+    }
+
+    LaunchedEffect(settings.colors) {
+        ThemeChoice.setColors(settings.colors)
     }
 
     // Нова стрічка — ховаємо поле пошуку в ній (як було при зміні current).
@@ -587,7 +604,7 @@ fun CatalogScreen() {
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.fillMaxWidth(),
                         textAlign = TextAlign.Center,
-                        color = Color(0xFFE53935),
+                        color = MaterialTheme.colorScheme.primary,
                         fontSize = 22.sp,
                         letterSpacing = 2.sp
                     )

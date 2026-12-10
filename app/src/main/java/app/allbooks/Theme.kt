@@ -11,17 +11,35 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
+/** Фірмова схема: один червоний акцент всюди (світла тема). */
+fun brandLightScheme(): ColorScheme = lightColorScheme(
+    primary = Color(0xFFE53935),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFFFDAD6),
+    onPrimaryContainer = Color(0xFF410002)
+)
+
+/** Фірмова схема: один червоний акцент всюди (темна тема). */
+fun brandDarkScheme(): ColorScheme = darkColorScheme(
+    primary = Color(0xFFFF8A80),
+    onPrimary = Color(0xFF690005),
+    primaryContainer = Color(0xFF93000A),
+    onPrimaryContainer = Color(0xFFFFDAD6)
+)
+
 /**
  * Тема застосунку.
  * dark    – темна тема;
  * amoled  – чисто чорний фон у темній темі (економить батарею на OLED);
- * dynamic – кольори з шпалер (Material You, Android 12+).
+ * dynamic – кольори з шпалер (Material You, Android 12+);
+ * brand   – фірмова червона схема замість системної (діє, коли dynamic вимкнено).
  */
 @Composable
 fun AllBooksTheme(
     dark: Boolean,
     amoled: Boolean = false,
     dynamic: Boolean = false,
+    brand: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -30,6 +48,8 @@ fun AllBooksTheme(
     var scheme: ColorScheme = when {
         useDynamic && dark -> dynamicDarkColorScheme(context)
         useDynamic -> dynamicLightColorScheme(context)
+        brand && dark -> brandDarkScheme()
+        brand -> brandLightScheme()
         dark -> darkColorScheme()
         else -> lightColorScheme()
     }

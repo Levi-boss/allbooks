@@ -32,7 +32,8 @@ object SettingsStore {
             theme = p.getString("theme", "system") ?: "system",
             notifyNewBooks = p.getBoolean("notify_new_books", true),
             feedGrid = p.getBoolean("feed_grid", false),
-            amoled = p.getBoolean("amoled", false)
+            amoled = p.getBoolean("amoled", false),
+            colors = p.getString("colors", "dynamic") ?: "dynamic"
         )
     }
 
@@ -60,6 +61,7 @@ object SettingsStore {
             .putBoolean("notify_new_books", s.notifyNewBooks)
             .putBoolean("feed_grid", s.feedGrid)
             .putBoolean("amoled", s.amoled)
+            .putString("colors", s.colors)
             .apply()
         return encPass != null
     }

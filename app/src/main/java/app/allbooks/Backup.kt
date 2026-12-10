@@ -79,6 +79,7 @@ object Backup {
         settings.put("notify_new_books", s.notifyNewBooks)
         settings.put("feed_grid", s.feedGrid)
         settings.put("amoled", s.amoled)
+        settings.put("colors", s.colors)
         root.put("settings", settings)
 
         val catalogs = JSONArray()
@@ -190,7 +191,8 @@ object Backup {
                 theme = o.optString("theme", cur.theme),
                 notifyNewBooks = o.optBoolean("notify_new_books", cur.notifyNewBooks),
                 feedGrid = o.optBoolean("feed_grid", cur.feedGrid),
-                amoled = o.optBoolean("amoled", cur.amoled)
+                amoled = o.optBoolean("amoled", cur.amoled),
+                colors = o.optString("colors", cur.colors)
             )
         }
 

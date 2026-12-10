@@ -39,7 +39,9 @@ data class NetSettings(
     /** Стрічки каталогів — сіткою обкладинок замість списку. */
     val feedGrid: Boolean = false,
     /** Чисто чорний фон у темній темі (AMOLED). */
-    val amoled: Boolean = false
+    val amoled: Boolean = false,
+    /** Кольори: "dynamic" (Material You зі шпалер), "brand" (фірмовий червоний). */
+    val colors: String = "dynamic"
 )
 
 class FetchResult(val url: String, val bytes: ByteArray)
