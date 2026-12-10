@@ -20,13 +20,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -51,6 +50,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -68,6 +68,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.core.content.ContextCompat
@@ -85,7 +86,6 @@ import app.allbooks.opds.Entry
 import app.allbooks.opds.Feed
 import app.allbooks.opds.Link
 import app.allbooks.opds.OpdsParser
-import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -585,7 +585,83 @@ fun CatalogScreen() {
         else -> uiState.title ?: s.loading
     }
 
+    // Стрічка каталогу — панель, що згортається: великий заголовок
+    // зверху (повний, у 2 рядки), при прокрутці — звичайний. На решті
+    // екранів — звичайна центрована панель, дубль заголовка в тілі
+    // стрічки прибрано.
+    val isFeed = sel == null && !uiState.isHome
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val barContainerColor = if (themeIsDark(settings.theme)) Color(0xFF121212) else Color.White
+
+    val navIcon: @Composable () -> Unit = {
+        Box {
+            IconButton(onClick = { showMenu = true }) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_gear_old),
+                    contentDescription = s.menu
+                )
+            }
+            DropdownMenu(
+                expanded = showMenu,
+                onDismissRequest = { showMenu = false }
+            ) {
+                DropdownMenuItem(
+                    text = { Text(s.downloads) },
+                    onClick = { showMenu = false; showDownloads = true }
+                )
+                DropdownMenuItem(
+                    text = { Text(s.myBooks) },
+                    onClick = { showMenu = false; showMyBooks = true }
+                )
+                DropdownMenuItem(
+                    text = { Text(s.subscriptions) },
+                    onClick = { showMenu = false; showSubscriptions = true }
+                )
+                DropdownMenuItem(
+                    text = { Text(s.favourites) },
+                    onClick = { showMenu = false; showFavourites = true }
+                )
+                DropdownMenuItem(
+                    text = { Text(s.settings) },
+                    onClick = { showMenu = false; showSettings = true }
+                )
+                DropdownMenuItem(
+                    text = { Text(s.addCatalog) },
+                    onClick = { showMenu = false; showAdd = true }
+                )
+            }
+        }
+    }
+
+    val barActions: @Composable RowScope.() -> Unit = {
+        if (!uiState.isHome || sel != null) {
+            IconButton(onClick = { goHome() }) {
+                Icon(Icons.Filled.Home, contentDescription = s.home)
+            }
+        }
+        if (sel == null && uiState.feed?.searchUrl != null) {
+            IconButton(onClick = { searchExpanded = !searchExpanded }) {
+                Icon(Icons.Filled.Search, contentDescription = s.search)
+            }
+        }
+        if (sel == null && uiState.feed != null) {
+            IconButton(onClick = {
+                val updated = settings.copy(feedGrid = !settings.feedGrid)
+                settings = updated
+                if (!SettingsStore.save(context, updated)) {
+                    Toast.makeText(context, s.savePasswordFailed, Toast.LENGTH_SHORT).show()
+                }
+            }) {
+                Text(
+                    if (settings.feedGrid) "☰" else "▦",
+                    fontSize = 22.sp
+                )
+            }
+        }
+    }
+
     Scaffold(
+        modifier = if (isFeed) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier,
         floatingActionButton = {
             if (sel == null && uiState.isHome && lastRead != null &&
                 !globalSearch.searching && globalSearch.sections.isEmpty()
@@ -596,88 +672,43 @@ fun CatalogScreen() {
             }
         },
         topBar = {
-            CenterAlignedTopAppBar(
-                title = {
-                    Text(
-                        title,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth(),
-                        textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontSize = 22.sp,
-                        letterSpacing = 2.sp
-                    )
-                },
-                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                    containerColor = if (themeIsDark(settings.theme)) Color(0xFF121212) else Color.White
-                ),
-                navigationIcon = {
-                    Box {
-                        IconButton(onClick = { showMenu = true }) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_gear_old),
-                                contentDescription = s.menu
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = showMenu,
-                            onDismissRequest = { showMenu = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(s.downloads) },
-                                onClick = { showMenu = false; showDownloads = true }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(s.myBooks) },
-                                onClick = { showMenu = false; showMyBooks = true }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(s.subscriptions) },
-                                onClick = { showMenu = false; showSubscriptions = true }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(s.favourites) },
-                                onClick = { showMenu = false; showFavourites = true }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(s.settings) },
-                                onClick = { showMenu = false; showSettings = true }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(s.addCatalog) },
-                                onClick = { showMenu = false; showAdd = true }
-                            )
-                        }
-                    }
-                },
-                actions = {
-                    if (!uiState.isHome || sel != null) {
-                        IconButton(onClick = { goHome() }) {
-                            Icon(Icons.Filled.Home, contentDescription = s.home)
-                        }
-                    }
-                    if (sel == null && uiState.feed?.searchUrl != null) {
-                        IconButton(onClick = { searchExpanded = !searchExpanded }) {
-                            Icon(Icons.Filled.Search, contentDescription = s.search)
-                        }
-                    }
-                    if (sel == null && uiState.feed != null) {
-                        IconButton(onClick = {
-                            val updated = settings.copy(feedGrid = !settings.feedGrid)
-                            settings = updated
-                            if (!SettingsStore.save(context, updated)) {
-                                Toast.makeText(context, s.savePasswordFailed, Toast.LENGTH_SHORT).show()
-                            }
-                        }) {
-                            Text(
-                                if (settings.feedGrid) "☰" else "▦",
-                                fontSize = 22.sp
-                            )
-                        }
-                    }
-                }
-            )
+            if (isFeed) {
+                LargeTopAppBar(
+                    title = {
+                        Text(
+                            title,
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    },
+                    colors = TopAppBarDefaults.largeTopAppBarColors(
+                        containerColor = barContainerColor
+                    ),
+                    navigationIcon = navIcon,
+                    actions = barActions,
+                    scrollBehavior = scrollBehavior
+                )
+            } else {
+                CenterAlignedTopAppBar(
+                    title = {
+                        Text(
+                            title,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth(),
+                            textAlign = TextAlign.Center,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontSize = 22.sp,
+                            letterSpacing = 2.sp
+                        )
+                    },
+                    colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                        containerColor = barContainerColor
+                    ),
+                    navigationIcon = navIcon,
+                    actions = barActions
+                )
+            }
         }
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
@@ -888,27 +919,8 @@ fun CatalogScreen() {
                             }
                         }
                     }
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        f.icon?.let { iconUrl ->
-                            AsyncImage(
-                                model = iconUrl,
-                                contentDescription = null,
-                                modifier = Modifier.size(56.dp)
-                            )
-                            Spacer(Modifier.width(12.dp))
-                        }
-                        Text(
-                            f.title,
-                            style = MaterialTheme.typography.titleLarge,
-                            modifier = Modifier.weight(1f),
-                            textAlign = TextAlign.Center
-                        )
-                    }
+                    // Заголовок стрічки — у верхній панелі, що згортається
+                    // (дубль тут прибрано, пункт 2 дизайну).
                     if (searchExpanded) {
                         f.searchUrl?.let { template ->
                             OutlinedTextField(
