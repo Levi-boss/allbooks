@@ -9,9 +9,12 @@ import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -1098,23 +1101,37 @@ object ReaderStore {
             .remove("last_file").remove("last_name").apply()
     }
 
-    /** Нічний режим читалки: чорний фон, тьмяний текст. */
-    fun night(c: Context): Boolean =
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("night", false)
-
-    fun saveNight(c: Context, on: Boolean) {
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putBoolean("night", on).apply()
+    /** Фон читалки: day, night, eink, paper, sepia. Одночасно тільки один.
+     *  Старі прапорці night/eink читаються як міграція, якщо ключа theme ще нема. */
+    fun theme(c: Context): String {
+        val prefs = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs.getString("theme", null)?.let { return it }
+        return when {
+            prefs.getBoolean("eink", false) -> "eink"
+            prefs.getBoolean("night", false) -> "night"
+            else -> "day"
+        }
     }
 
-    /** E-Ink режим читалки: білий фон, чорний текст, без анімацій.
-     *  Виключає нічний режим (і навпаки) — одночасно тільки один. */
-    fun eink(c: Context): Boolean =
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("eink", false)
+    fun saveTheme(c: Context, theme: String) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("theme", theme).apply()
+    }
+
+    /** Нічний режим читалки: чорний фон, тьмяний текст. */
+    fun night(c: Context): Boolean = theme(c) == "night"
+
+    fun saveNight(c: Context, on: Boolean) {
+        if (on) saveTheme(c, "night")
+        else if (theme(c) == "night") saveTheme(c, "day")
+    }
+
+    /** E-Ink режим читалки: білий фон, чорний текст, без анімацій. */
+    fun eink(c: Context): Boolean = theme(c) == "eink"
 
     fun saveEink(c: Context, on: Boolean) {
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putBoolean("eink", on).apply()
+        if (on) saveTheme(c, "eink")
+        else if (theme(c) == "eink") saveTheme(c, "day")
     }
 
     /** Посторінковий режим читалки (замість прокрутки). */
@@ -1232,7 +1249,7 @@ private fun BlockContent(
 }
 
 /** Екран читання: заголовки й абзаци списком, A- / A+ — розмір шрифту. */
-@OptIn(ExperimentalMaterial3Api::class, FlowPreview::class)
+@OptIn(ExperimentalMaterial3Api::class, FlowPreview::class, ExperimentalLayoutApi::class)
 @Composable
 fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> Unit) {
     val context = LocalContext.current
@@ -1242,8 +1259,7 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
     var footnote by remember { mutableStateOf<Pair<String, String>?>(null) }
     var failed by remember { mutableStateOf(false) }
     var fontSize by remember { mutableStateOf(ReaderStore.fontSize(context)) }
-    var night by remember { mutableStateOf(ReaderStore.night(context)) }
-    var eink by remember { mutableStateOf(ReaderStore.eink(context)) }
+    var theme by remember { mutableStateOf(ReaderStore.theme(context)) }
     val focusRequester = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     val savedPos = remember(book) { ReaderStore.position(context, book) }
@@ -1278,25 +1294,41 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
     // Чи є закладка на поточному видимому блоці.
     val currentBookmarked = markList.any { it.index == currentBlockIndex }
 
-    // Кольори читалки. E-Ink — білий фон і чорний текст (висококонтрастний);
+    // Кольори читалки за фоном. E-Ink — білий фон і чорний текст
+    // (висококонтрастний); папір — #FAF6EE, сепія — #F4ECD8 з текстом #5B4636;
     // перемикання і гортання — миттєві, без анімацій (у читалці їх і нема:
     // scrollToItem/scroll, жодного animateScrollToItem чи AnimatedVisibility).
-    val bgColor = if (eink) Color.White
-        else if (night) Color.Black
-        else MaterialTheme.colorScheme.background
-    val textColor = if (eink) Color.Black
-        else if (night) Color(0xFFB0B0B0)
-        else Color.Unspecified
-    val headingColor = if (eink) Color.Black
-        else if (night) Color(0xFFD0D0D0)
-        else Color.Unspecified
-    val barColor = if (eink) Color.White
-        else if (night) Color.Black
-        else if (dark) Color(0xFF121212)
-        else Color.White
-    val sheetColor = if (eink) Color.White
-        else if (night) Color.Black
-        else MaterialTheme.colorScheme.surface
+    val bgColor = when (theme) {
+        "eink" -> Color.White
+        "night" -> Color.Black
+        "paper" -> Color(0xFFFAF6EE)
+        "sepia" -> Color(0xFFF4ECD8)
+        else -> MaterialTheme.colorScheme.background
+    }
+    val textColor = when (theme) {
+        "eink" -> Color.Black
+        "night" -> Color(0xFFB0B0B0)
+        "paper" -> Color(0xFF1A1A1A)
+        "sepia" -> Color(0xFF5B4636)
+        else -> Color.Unspecified
+    }
+    val headingColor = when (theme) {
+        "eink" -> Color.Black
+        "night" -> Color(0xFFD0D0D0)
+        "paper" -> Color.Black
+        "sepia" -> Color(0xFF5B4636)
+        else -> Color.Unspecified
+    }
+    val barColor = when (theme) {
+        "eink", "paper", "sepia" -> bgColor
+        "night" -> Color.Black
+        else -> if (dark) Color(0xFF121212) else Color.White
+    }
+    val sheetColor = when (theme) {
+        "eink", "paper", "sepia" -> bgColor
+        "night" -> Color.Black
+        else -> MaterialTheme.colorScheme.surface
+    }
 
     fun savePosition() {
         if (paged) {
@@ -1440,26 +1472,18 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                         ) { Text(if (currentBookmarked) "★" else "☆") }
                     }
                     TextButton(onClick = {
-                        night = !night
-                        if (night) {
-                            eink = false
-                            ReaderStore.saveEink(context, false)
-                        }
-                        ReaderStore.saveNight(context, night)
+                        theme = if (theme == "night") "day" else "night"
+                        ReaderStore.saveTheme(context, theme)
                     },
                         contentPadding = PaddingValues(horizontal = 4.dp)
-                    ) { Text(if (night) "☀" else "☾") }
+                    ) { Text(if (theme == "night") "☀" else "☾") }
                     // Тісні відступи (4dp) в УСІХ кнопок панелі: за замовчуванням
                     // (16dp) шість кнопок + «Назад» не влазять у 360dp — назва
                     // книги стискається в нуль і «Зміст» наїжджає на «Назад».
                     TextButton(
                         onClick = {
-                            eink = !eink
-                            if (eink) {
-                                night = false
-                                ReaderStore.saveNight(context, false)
-                            }
-                            ReaderStore.saveEink(context, eink)
+                            theme = if (theme == "eink") "day" else "eink"
+                            ReaderStore.saveTheme(context, theme)
                         },
                         contentPadding = PaddingValues(horizontal = 4.dp)
                     ) { Text("E-Ink") }
@@ -1587,7 +1611,7 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                                                 BlockContent(
                                                     block, piece.start, piece.end,
                                                     fontSize, textColor, headingColor,
-                                                    eink, notes
+                                                    theme == "eink", notes
                                                 ) { label, text ->
                                                     footnote = label to text
                                                 }
@@ -1622,7 +1646,7 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                         }
                         BlockContent(
                             block, 0, len,
-                            fontSize, textColor, headingColor, eink, notes
+                            fontSize, textColor, headingColor, theme == "eink", notes
                         ) { label, text -> footnote = label to text }
                     }
                 }
@@ -1658,6 +1682,37 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                             onClick = { setPaged(false) },
                             enabled = paged
                         ) { Text(s.readerScroll) }
+                    }
+                }
+                item {
+                    Text(
+                        s.readerBg,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    )
+                }
+                item {
+                    // Фон читалки — у листі «Зміст», а не у верхній панелі:
+                    // там уже шість кнопок, сьома не влізе у 360dp.
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        for ((value, label) in listOf(
+                            "day" to s.readerBgDay,
+                            "night" to s.readerBgNight,
+                            "eink" to s.readerBgEink,
+                            "paper" to s.readerBgPaper,
+                            "sepia" to s.readerBgSepia
+                        )) {
+                            Button(
+                                onClick = {
+                                    theme = value
+                                    ReaderStore.saveTheme(context, value)
+                                },
+                                enabled = theme != value
+                            ) { Text(label) }
+                        }
                     }
                 }
                 item {
