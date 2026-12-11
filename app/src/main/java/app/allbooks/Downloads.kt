@@ -39,7 +39,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import okhttp3.Credentials
+import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -104,6 +106,32 @@ object Downloads {
      *  знімає сам, тому з логіном/паролем — тільки через нього. */
     fun useOkHttp(user: String?, settings: NetSettings): Boolean =
         !user.isNullOrBlank() || settings.proxyMode != ProxyMode.NONE || settings.useDoh
+
+    /** Запит із повторами при збої з'єднання: на мобільній мережі
+     *  connect інколи висить до таймаута, хоч стрічки щойно вантажилися
+     *  (лог Pixel 7: coollib.com connect timeout 15 с чотири рази
+     *  поспіль). Повторюємо лише сам connect (execute до заголовків),
+     *  тіло не перекачуємо. Викликається з IO-потоку завантаження. */
+    private fun executeWithRetry(
+        client: OkHttpClient,
+        request: Request,
+        name: String
+    ): Response {
+        var lastError: IOException? = null
+        for (attempt in 1..3) {
+            try {
+                return client.newCall(request).execute()
+            } catch (e: IOException) {
+                lastError = e
+                AppLog.d(
+                    "Download connect failed (attempt $attempt/3): " +
+                        "$name: ${e.message}"
+                )
+                if (attempt < 3) Thread.sleep(attempt * 2000L)
+            }
+        }
+        throw lastError ?: IOException("connect failed")
+    }
 
     /** Файл більший за ліміт: повтор не допоможе (canRetry = false). */
     class FileTooLargeException(message: String) : IOException(message)
@@ -716,7 +744,7 @@ object Downloads {
                     reqBuilder.header("Authorization", Credentials.basic(user, pass ?: ""))
                 }
                 val client = Net.buildClient(settings)
-                client.newCall(reqBuilder.build()).execute().use { resp ->
+                executeWithRetry(client, reqBuilder.build(), name).use { resp ->
                     if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
                     val body = resp.body ?: throw IOException("empty body")
                     total = body.contentLength()
@@ -864,7 +892,7 @@ object Downloads {
                     reqBuilder.header("Authorization", Credentials.basic(user, pass ?: ""))
                 }
                 val client = Net.buildClient(settings)
-                client.newCall(reqBuilder.build()).execute().use { resp ->
+                executeWithRetry(client, reqBuilder.build(), name).use { resp ->
                     if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
                     val body = resp.body ?: throw IOException("empty body")
                     total = body.contentLength()
