@@ -1,0 +1,2 @@
+- Fixed: an empty catalog section showed a blank screen — it now explains itself and offers a retry
+- Downloads: the connection is retried up to 3 times when connecting fails

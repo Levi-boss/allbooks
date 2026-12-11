@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.14 — 2026-12-11
+
+- Fixed: an empty catalog section (Flibusta genres are currently served empty) showed a blank screen — it now explains itself and offers a retry
+- Downloads: the connection is retried up to 3 times when connecting fails, instead of giving up after the first timeout
+
 ## 0.4.13 — 2026-12-11
 
 - Reader: a thin progress strip with the page count instead of the slider; tap the strip and the slider slides out over the text, then hides again after the jump
