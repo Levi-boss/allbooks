@@ -1,2 +1,3 @@
 - Reader: thin progress strip with page count, slider opens on tap; fullscreen hides the top and system bars
 - Fixed: last line of a page clipped in compact/normal line spacing; text no longer goes under the camera in fullscreen
+- Fixed: black text on black in the contents sheet on the night background
