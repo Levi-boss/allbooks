@@ -30,8 +30,8 @@ android {
         applicationId = "app.allbooks"
         minSdk = 24
         targetSdk = 35
-        versionCode = 412
-        versionName = "0.4.12"
+        versionCode = 413
+        versionName = "0.4.13"
         require(versionCode == versionCodeOf(versionName!!)) {
             "versionCode ($versionCode) must match versionCodeOf($versionName)"
         }
