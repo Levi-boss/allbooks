@@ -14,6 +14,11 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -1777,7 +1782,14 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                 // Рахунок сторінок — поза умовою pages != null: ефект,
                 // що рахує сторінки, мусить стартувати і коли pages == null,
                 // інакше спінер крутиться вічно (помилка PR #41).
-                BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
+                BoxWithConstraints(
+                    Modifier.fillMaxSize().padding(padding).then(
+                        if (barsVisible) Modifier
+                        else Modifier.windowInsetsPadding(
+                            WindowInsets.displayCutout.only(WindowInsetsSides.Top)
+                        )
+                    )
+                ) {
                     val density = LocalDensity.current
                     val textWidthPx = with(density) {
                         (maxWidth - (margin * 2).dp).toPx().toInt()
@@ -1919,7 +1931,14 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
             }
             else -> {
                 val items = blocks!!
-                Column(Modifier.fillMaxSize().padding(padding)) {
+                Column(
+                    Modifier.fillMaxSize().padding(padding).then(
+                        if (barsVisible) Modifier
+                        else Modifier.windowInsetsPadding(
+                            WindowInsets.displayCutout.only(WindowInsetsSides.Top)
+                        )
+                    )
+                ) {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.weight(1f)
