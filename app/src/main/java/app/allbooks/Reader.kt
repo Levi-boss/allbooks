@@ -1423,7 +1423,8 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
     val currentBookmarked = markList.any { it.index == currentBlockIndex }
 
     // Кольори читалки за фоном. E-Ink — білий фон і чорний текст
-    // (висококонтрастний); папір — #FAF6EE, сепія — #F4ECD8 з текстом #5B4636;
+    // (висококонтрастний); папір — #FAF6EE з м'яким текстом #3D382F,
+    // сепія — #F4ECD8 з м'яким текстом #715A45;
     // перемикання і гортання — миттєві, без анімацій (у читалці їх і нема:
     // scrollToItem/scroll, жодного animateScrollToItem чи AnimatedVisibility).
     val bgColor = when (theme) {
@@ -1436,21 +1437,28 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
     val textColor = when (theme) {
         "eink" -> Color.Black
         "night" -> Color(0xFFB0B0B0)
-        "paper" -> Color(0xFF1A1A1A)
-        "sepia" -> Color(0xFF5B4636)
+        "paper" -> Color(0xFF3D382F)
+        "sepia" -> Color(0xFF715A45)
         else -> Color.Unspecified
     }
     val headingColor = when (theme) {
         "eink" -> Color.Black
         "night" -> Color(0xFFD0D0D0)
-        "paper" -> Color.Black
-        "sepia" -> Color(0xFF5B4636)
+        "paper" -> Color(0xFF2A2620)
+        "sepia" -> Color(0xFF5F4A38)
         else -> Color.Unspecified
     }
     val barColor = when (theme) {
         "eink", "paper", "sepia" -> bgColor
         "night" -> Color.Black
         else -> if (dark) Color(0xFF121212) else Color.White
+    }
+    // Значки й заголовок верхньої панелі: колір за фоном читалки.
+    // Інакше при світлій темі застосунку і нічному фоні читалки значки
+    // чорні на чорному (видно лише синю зірку закладки).
+    val barContentColor = when (theme) {
+        "eink", "night", "paper", "sepia" -> textColor
+        else -> MaterialTheme.colorScheme.onSurface
     }
     val sheetColor = when (theme) {
         "eink", "paper", "sepia" -> bgColor
@@ -1674,7 +1682,10 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = barColor
+                        containerColor = barColor,
+                        titleContentColor = barContentColor,
+                        navigationIconContentColor = barContentColor,
+                        actionIconContentColor = barContentColor
                     )
                 )
             }
