@@ -4,6 +4,7 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -293,27 +294,31 @@ fun SettingsScreen(
                     onSelect = { selectColors(it) }
                 )
 
-                Spacer(Modifier.height(16.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(s.amoledTitle, style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            s.amoledDesc,
-                            style = MaterialTheme.typography.bodySmall
+                // AMOLED діє лише в темній темі: у світлій (і в системній
+                // світлій) рядок ховаємо, щоб не плутав.
+                val effectiveDark = theme == "dark" ||
+                    (theme == "system" && isSystemInDarkTheme())
+                if (effectiveDark) {
+                    Spacer(Modifier.height(16.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(s.amoledTitle, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                s.amoledDesc,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Switch(
+                            checked = amoled,
+                            onCheckedChange = {
+                                amoled = it
+                                onSettingsChange(buildSettings().copy(amoled = it))
+                            }
                         )
                     }
-                    Switch(
-                        checked = amoled,
-                        // У світлій темі чорний фон не діє — перемикач неактивний.
-                        enabled = theme != "light",
-                        onCheckedChange = {
-                            amoled = it
-                            onSettingsChange(buildSettings().copy(amoled = it))
-                        }
-                    )
                 }
             }
 
