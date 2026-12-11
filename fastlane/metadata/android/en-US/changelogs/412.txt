@@ -1,0 +1,2 @@
+- My Books: real covers from FB2 and EPUB, cached as thumbnails
+- Fixed: last line of a reader page clipped by the progress slider; top bar icons invisible on the night background; softer Paper and Sepia text; AMOLED switch hidden in light theme
