@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.lazy.LazyColumn
@@ -45,6 +46,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
@@ -80,7 +83,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -94,6 +96,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 import org.xmlpull.v1.XmlPullParser
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -1259,6 +1262,46 @@ private fun BlockContent(
     }
 }
 
+/** Повзунок прогресу читання з підписом (сторінка або відсоток).
+ *  Перетягування одразу показує цільовий підпис, перехід — при відпусканні.
+ *  Рядок заввишки 40dp (повзунок 32dp + відступи) — рахунок сторінок це враховує. */
+@Composable
+private fun ReaderProgress(
+    value: Float,
+    max: Float,
+    label: (Float) -> String,
+    eink: Boolean,
+    textColor: Color,
+    onSeek: (Float) -> Unit
+) {
+    var drag by remember { mutableStateOf<Float?>(null) }
+    val shown = (drag ?: value).coerceIn(0f, max)
+    val accent = if (eink) Color.Black else MaterialTheme.colorScheme.primary
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Slider(
+            value = shown,
+            onValueChange = { drag = it },
+            onValueChangeFinished = {
+                drag?.let(onSeek)
+                drag = null
+            },
+            valueRange = 0f..max,
+            colors = SliderDefaults.colors(
+                thumbColor = accent,
+                activeTrackColor = accent,
+                inactiveTrackColor = if (eink) Color(0xFFBDBDBD)
+                    else MaterialTheme.colorScheme.surfaceVariant
+            ),
+            modifier = Modifier.weight(1f).height(32.dp)
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(label(shown), fontSize = 14.sp, color = textColor)
+    }
+}
+
 /** Екран читання: заголовки й абзаци списком, A- / A+ — розмір шрифту. */
 @OptIn(ExperimentalMaterial3Api::class, FlowPreview::class, ExperimentalLayoutApi::class)
 @Composable
@@ -1586,7 +1629,9 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                         (maxWidth - 40.dp).toPx().toInt()
                     }
                     val textHeightPx = with(density) {
-                        (maxHeight - 28.dp - 24.dp).toPx()
+                        // 40dp — рядок повзунка прогресу, 24dp — вертикальні
+                        // відступи сторінки (12dp зверху і знизу).
+                        (maxHeight - 40.dp - 24.dp).toPx()
                     }
                     LaunchedEffect(blocks, fontSize, maxWidth, maxHeight, paged, density) {
                         val list = blocks ?: return@LaunchedEffect
@@ -1690,39 +1735,70 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                                     }
                                 }
                             }
-                            Text(
-                                "${pagerState.currentPage + 1} / ${pageList.size}",
-                                modifier = Modifier.fillMaxWidth()
-                                    .padding(vertical = 4.dp),
-                                textAlign = TextAlign.Center,
-                                fontSize = 12.sp,
-                                color = textColor
-                            )
+                            if (pageList.size > 1) {
+                                ReaderProgress(
+                                    value = pagerState.currentPage.toFloat(),
+                                    max = (pageList.size - 1).toFloat(),
+                                    label = { v ->
+                                        "${v.roundToInt() + 1} / ${pageList.size}"
+                                    },
+                                    eink = theme == "eink",
+                                    textColor = textColor,
+                                    onSeek = { v ->
+                                        scope.launch {
+                                            pagerState.scrollToPage(
+                                                v.roundToInt()
+                                                    .coerceIn(0, pageList.size - 1)
+                                            )
+                                        }
+                                    }
+                                )
+                            }
                         }
                     }
                 }
             }
             else -> {
                 val items = blocks!!
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize().padding(padding)
-                        .pointerInput(Unit) {
-                            // Дотик по тексту — показати/сховати верхню панель.
-                            // Виноски (ClickableText) обробляють дотик самі.
-                            detectTapGestures(onTap = { barsVisible = !barsVisible })
-                        },
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
-                ) {
-                    itemsIndexed(items, key = { index, _ -> index }) { _, block ->
-                        val len = when (block) {
-                            is Block.Heading -> block.text.length
-                            is Block.Para -> block.text.length
+                Column(Modifier.fillMaxSize().padding(padding)) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.weight(1f)
+                            .pointerInput(Unit) {
+                                // Дотик по тексту — показати/сховати верхню панель.
+                                // Виноски (ClickableText) обробляють дотик самі.
+                                detectTapGestures(onTap = { barsVisible = !barsVisible })
+                            },
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
+                    ) {
+                        itemsIndexed(items, key = { index, _ -> index }) { _, block ->
+                            val len = when (block) {
+                                is Block.Heading -> block.text.length
+                                is Block.Para -> block.text.length
+                            }
+                            BlockContent(
+                                block, 0, len,
+                                fontSize, textColor, headingColor, theme == "eink", notes
+                            ) { label, text -> footnote = label to text }
                         }
-                        BlockContent(
-                            block, 0, len,
-                            fontSize, textColor, headingColor, theme == "eink", notes
-                        ) { label, text -> footnote = label to text }
+                    }
+                    if (items.size > 1) {
+                        ReaderProgress(
+                            value = listState.firstVisibleItemIndex.toFloat(),
+                            max = (items.size - 1).toFloat(),
+                            label = { v ->
+                                "${(v / (items.size - 1) * 100).roundToInt()}%"
+                            },
+                            eink = theme == "eink",
+                            textColor = textColor,
+                            onSeek = { v ->
+                                scope.launch {
+                                    listState.scrollToItem(
+                                        v.roundToInt().coerceIn(0, items.size - 1)
+                                    )
+                                }
+                            }
+                        )
                     }
                 }
             }
