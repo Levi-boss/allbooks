@@ -82,6 +82,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -176,18 +178,33 @@ internal data class ReaderText(
     val textAlign: TextAlign
         get() = if (justify) TextAlign.Justify else TextAlign.Start
 
+    // Без font padding і з Trim.Both висота тексту на екрані дорівнює
+    // кількості рядків × lineHeight — точно як рахує paginate за повним
+    // абзацом. Інакше кожен шматок абзацу вищий за рахунок (font padding
+    // першого й останнього рядка шматка), сторінка переповнюється, і
+    // останній рядок ріжеться знизу.
+    private val platformStyle = PlatformTextStyle(includeFontPadding = false)
+    private val lineHeightStyle = LineHeightStyle(
+        alignment = LineHeightStyle.Alignment.Center,
+        trim = LineHeightStyle.Trim.Both
+    )
+
     fun paraStyle(): TextStyle = TextStyle(
         fontSize = fontSize.sp,
         lineHeight = (fontSize + lineSpacing).sp,
         fontFamily = fontFamily,
-        textAlign = textAlign
+        textAlign = textAlign,
+        platformStyle = platformStyle,
+        lineHeightStyle = lineHeightStyle
     )
 
     fun headingStyle(): TextStyle = TextStyle(
         fontSize = (fontSize + 4f).sp,
         lineHeight = 28.sp,
         fontWeight = FontWeight.Bold,
-        fontFamily = fontFamily
+        fontFamily = fontFamily,
+        platformStyle = platformStyle,
+        lineHeightStyle = lineHeightStyle
     )
 }
 
@@ -1260,11 +1277,7 @@ private fun BlockContent(
     when (block) {
         is Block.Heading -> Text(
             block.text,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            fontSize = (text.fontSize + 4f).sp,
-            fontFamily = text.fontFamily,
-            color = headingColor,
+            style = text.headingStyle().copy(color = headingColor),
             modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
         )
         is Block.Para -> {
@@ -1280,11 +1293,7 @@ private fun BlockContent(
             if (visibleNotes.isEmpty()) {
                 Text(
                     paraText,
-                    fontSize = text.fontSize.sp,
-                    lineHeight = (text.fontSize + text.lineSpacing).sp,
-                    fontFamily = text.fontFamily,
-                    textAlign = text.textAlign,
-                    color = textColor,
+                    style = text.paraStyle().copy(color = textColor),
                     modifier = Modifier.padding(bottom = bottomPad)
                 )
             } else {
