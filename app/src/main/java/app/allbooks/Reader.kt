@@ -1262,6 +1262,11 @@ private fun BlockContent(
         )
         is Block.Para -> {
             val paraText = block.text.substring(from, to.coerceAtMost(block.text.length))
+            // Відступ знизу — лише коли шматок закінчує абзац: рахунок
+            // сторінок (paginate) рахує його тільки в кінці абзацу, інакше
+            // сторінка, що обривається посеред абзацу, переповнюється на
+            // 12dp і останній рядок ріжеться повзунком.
+            val bottomPad = if (to >= block.text.length) 12.dp else 0.dp
             val visibleNotes = block.notes.filter {
                 notes.containsKey(it.id) && it.offset in from until to
             }
@@ -1273,7 +1278,7 @@ private fun BlockContent(
                     fontFamily = text.fontFamily,
                     textAlign = text.textAlign,
                     color = textColor,
-                    modifier = Modifier.padding(bottom = 12.dp)
+                    modifier = Modifier.padding(bottom = bottomPad)
                 )
             } else {
                 // Колір маркера читається ТУТ, а не всередині remember:
@@ -1300,7 +1305,7 @@ private fun BlockContent(
                 ClickableText(
                     text = annotated,
                     style = text.paraStyle().copy(color = textColor),
-                    modifier = Modifier.padding(bottom = 12.dp),
+                    modifier = Modifier.padding(bottom = bottomPad),
                     onClick = { offset ->
                         // Діапазон в 1 символ: запит [offset, offset)
                         // не знайшов би маркер при натисканні на його перший знак.
@@ -1695,9 +1700,9 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                         (maxWidth - (margin * 2).dp).toPx().toInt()
                     }
                     val textHeightPx = with(density) {
-                        // 40dp — рядок повзунка прогресу, 24dp — вертикальні
-                        // відступи сторінки (12dp зверху і знизу).
-                        (maxHeight - 40.dp - 24.dp).toPx()
+                        // 40dp — рядок повзунка прогресу, 28dp — вертикальні
+                        // відступи сторінки (12dp зверху, 16dp знизу).
+                        (maxHeight - 40.dp - 28.dp).toPx()
                     }
                     LaunchedEffect(
                         blocks, fontSize, lineSpacing, margin, justify, serif,
@@ -1787,7 +1792,8 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                                     ) {
                                         Column(
                                             Modifier.fillMaxSize().padding(
-                                                horizontal = margin.dp, vertical = 12.dp
+                                                start = margin.dp, end = margin.dp,
+                                                top = 12.dp, bottom = 16.dp
                                             )
                                         ) {
                                             for (piece in page.pieces) {
@@ -1838,7 +1844,10 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                                 // Виноски (ClickableText) обробляють дотик самі.
                                 detectTapGestures(onTap = { barsVisible = !barsVisible })
                             },
-                        contentPadding = PaddingValues(horizontal = margin.dp, vertical = 12.dp)
+                        contentPadding = PaddingValues(
+                            start = margin.dp, end = margin.dp,
+                            top = 12.dp, bottom = 16.dp
+                        )
                     ) {
                         itemsIndexed(items, key = { index, _ -> index }) { _, block ->
                             val len = when (block) {
