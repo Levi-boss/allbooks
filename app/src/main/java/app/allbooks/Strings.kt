@@ -180,6 +180,10 @@ data class AppStrings(
     val readerMarginsWide: String,
     val readerJustify: String,
     val readerSerif: String,
+    val settingsGroupInterface: String,
+    val settingsGroupReading: String,
+    val settingsGroupNetwork: String,
+    val settingsGroupData: String,
     val openWith: String,
     val downloadAgain: String,
 ) {
@@ -393,6 +397,10 @@ object AppLanguages {
         readerMarginsWide = "Wide",
         readerJustify = "Justify text",
         readerSerif = "Serif font",
+        settingsGroupInterface = "Interface",
+        settingsGroupReading = "Reading and downloads",
+        settingsGroupNetwork = "Network",
+        settingsGroupData = "Data",
         openWith = "Open in…",
         downloadAgain = "Download again",
     )
@@ -570,6 +578,10 @@ object AppLanguages {
         readerMarginsWide = "Широкі",
         readerJustify = "Вирівнювання по ширині",
         readerSerif = "Шрифт із засічками",
+        settingsGroupInterface = "Інтерфейс",
+        settingsGroupReading = "Читання і завантаження",
+        settingsGroupNetwork = "Мережа",
+        settingsGroupData = "Дані",
         openWith = "Відкрити в…",
         downloadAgain = "Скачати знову",
     )
@@ -747,6 +759,10 @@ object AppLanguages {
         readerMarginsWide = "Широкие",
         readerJustify = "Выравнивание по ширине",
         readerSerif = "Шрифт с засечками",
+        settingsGroupInterface = "Интерфейс",
+        settingsGroupReading = "Чтение и загрузки",
+        settingsGroupNetwork = "Сеть",
+        settingsGroupData = "Данные",
         openWith = "Открыть в…",
         downloadAgain = "Скачать снова",
     )

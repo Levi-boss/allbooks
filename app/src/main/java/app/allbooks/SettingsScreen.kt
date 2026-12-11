@@ -4,8 +4,8 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,11 +16,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -240,261 +248,227 @@ fun SettingsScreen(
                 .padding(16.dp)
                 .verticalScroll(rememberScrollState())
         ) {
-            Text(s.language, style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(8.dp))
-            for ((code, label) in listOf(
-                AppLanguages.AUTO to s.languageAuto,
-                AppLanguages.EN to "English",
-                AppLanguages.UK to "Українська",
-                AppLanguages.RU to "Русский"
-            )) {
+            // Групи в картках із заголовками; короткі списки — сегментовані
+            // кнопки, довгі (мова, стартова сторінка) — розкривні списки.
+            SettingsCard(s.settingsGroupInterface) {
+                Text(s.language, style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                DropdownChoice(
+                    options = listOf(
+                        AppLanguages.AUTO to s.languageAuto,
+                        AppLanguages.EN to "English",
+                        AppLanguages.UK to "Українська",
+                        AppLanguages.RU to "Русский"
+                    ),
+                    selected = language,
+                    onSelect = onLanguageChange
+                )
+                Text(
+                    s.languageNote,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+
+                Spacer(Modifier.height(16.dp))
+                Text(s.themeTitle, style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                SegmentedChoice(
+                    options = listOf(
+                        "system" to s.themeSystem,
+                        "light" to s.themeLight,
+                        "dark" to s.themeDark
+                    ),
+                    selected = theme,
+                    onSelect = { selectTheme(it) }
+                )
+
+                Spacer(Modifier.height(16.dp))
+                Text(s.colorsTitle, style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                SegmentedChoice(
+                    options = listOf(
+                        "brand" to s.colorsBrand,
+                        "dynamic" to s.colorsDynamic
+                    ),
+                    selected = colors,
+                    onSelect = { selectColors(it) }
+                )
+
+                Spacer(Modifier.height(16.dp))
                 Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { onLanguageChange(code) }
-                        .padding(vertical = 6.dp),
+                    Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    RadioButton(selected = language == code, onClick = { onLanguageChange(code) })
-                    Text(label, modifier = Modifier.padding(start = 8.dp))
-                }
-            }
-            Text(
-                s.languageNote,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-
-            Spacer(Modifier.height(24.dp))
-            Text(s.themeTitle, style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(8.dp))
-            for ((value, label) in listOf(
-                "system" to s.themeSystem,
-                "light" to s.themeLight,
-                "dark" to s.themeDark
-            )) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { selectTheme(value) }
-                        .padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RadioButton(selected = theme == value, onClick = { selectTheme(value) })
-                    Text(label, modifier = Modifier.padding(start = 8.dp))
-                }
-            }
-
-            Spacer(Modifier.height(24.dp))
-            Text(s.colorsTitle, style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(8.dp))
-            for ((value, label) in listOf(
-                "brand" to s.colorsBrand,
-                "dynamic" to s.colorsDynamic
-            )) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { selectColors(value) }
-                        .padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RadioButton(selected = colors == value, onClick = { selectColors(value) })
-                    Text(label, modifier = Modifier.padding(start = 8.dp))
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(s.amoledTitle, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        s.amoledDesc,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-                Switch(
-                    checked = amoled,
-                    // У світлій темі чорний фон не діє — перемикач неактивний.
-                    enabled = theme != "light",
-                    onCheckedChange = {
-                        amoled = it
-                        onSettingsChange(buildSettings().copy(amoled = it))
+                    Column(Modifier.weight(1f)) {
+                        Text(s.amoledTitle, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            s.amoledDesc,
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
-                )
-            }
-
-            Spacer(Modifier.height(24.dp))
-            Text(s.startPage, style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(8.dp))
-            for ((value, label) in listOf("" to s.startPageHome) + catalogs.map { it to it }) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { startCatalog = value }
-                        .padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RadioButton(selected = startCatalog == value, onClick = { startCatalog = value })
-                    Text(label, modifier = Modifier.padding(start = 8.dp))
+                    Switch(
+                        checked = amoled,
+                        // У світлій темі чорний фон не діє — перемикач неактивний.
+                        enabled = theme != "light",
+                        onCheckedChange = {
+                            amoled = it
+                            onSettingsChange(buildSettings().copy(amoled = it))
+                        }
+                    )
                 }
-            }
-
-            Spacer(Modifier.height(24.dp))
-            Text(s.downloadFolder, style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = folder,
-                onValueChange = { folder = it },
-                singleLine = true,
-                label = { Text(s.downloadFolder) },
-                placeholder = { Text("BookMriya") },
-                modifier = Modifier.fillMaxWidth()
-            )
-            Text(
-                s.downloadFolderHint,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(top = 8.dp)
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { folderPicker.launch(null) }) {
-                    Text(s.chooseFolder)
-                }
-                if (safFolderUri.isNotBlank()) {
-                    TextButton(onClick = {
-                        safFolderUri = ""
-                        folder = "BookMriya"
-                        onSettingsChange(buildSettings().copy(safFolderUri = "", downloadFolder = "BookMriya"))
-                    }) { Text(s.resetFolder) }
-                }
-            }
-
-            Spacer(Modifier.height(24.dp))
-            Text(s.proxy, style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(8.dp))
-            for ((m, label) in listOf(
-                ProxyMode.NONE to s.proxyOff,
-                ProxyMode.HTTP to "HTTP",
-                ProxyMode.SOCKS5 to "SOCKS5"
-            )) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { mode = m }
-                        .padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RadioButton(selected = mode == m, onClick = { mode = m })
-                    Text(label, modifier = Modifier.padding(start = 8.dp))
-                }
-            }
-
-            if (mode != ProxyMode.NONE) {
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = host,
-                    onValueChange = { host = it },
-                    singleLine = true,
-                    label = { Text(s.proxyHost) },
-                    placeholder = { Text(s.proxyHostHint) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = port,
-                    onValueChange = { port = it.filter { ch -> ch.isDigit() } },
-                    singleLine = true,
-                    label = { Text(s.proxyPort) },
-                    placeholder = { Text(s.proxyPortHint) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = user,
-                    onValueChange = { user = it },
-                    singleLine = true,
-                    label = { Text(s.proxyLoginOptional) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = pass,
-                    onValueChange = { pass = it },
-                    singleLine = true,
-                    label = { Text(s.proxyPasswordOptional) },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(
-                    s.proxyNote,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 8.dp)
-                )
             }
 
             Spacer(Modifier.height(16.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(s.dohTitle, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        s.dohDesc,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-                Switch(checked = useDoh, onCheckedChange = { useDoh = it })
-            }
-            if (mode == ProxyMode.SOCKS5) {
+            SettingsCard(s.settingsGroupReading) {
+                Text(s.startPage, style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                DropdownChoice(
+                    options = listOf("" to s.startPageHome) + catalogs.map { it to it },
+                    selected = startCatalog,
+                    onSelect = { startCatalog = it }
+                )
+
+                Spacer(Modifier.height(16.dp))
+                Text(s.downloadFolder, style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = folder,
+                    onValueChange = { folder = it },
+                    singleLine = true,
+                    label = { Text(s.downloadFolder) },
+                    placeholder = { Text("BookMriya") },
+                    modifier = Modifier.fillMaxWidth()
+                )
                 Text(
-                    s.dohSocksNote,
+                    s.downloadFolderHint,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 8.dp)
                 )
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button(onClick = { folderPicker.launch(null) }) {
+                        Text(s.chooseFolder)
+                    }
+                    if (safFolderUri.isNotBlank()) {
+                        TextButton(onClick = {
+                            safFolderUri = ""
+                            folder = "BookMriya"
+                            onSettingsChange(buildSettings().copy(safFolderUri = "", downloadFolder = "BookMriya"))
+                        }) { Text(s.resetFolder) }
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Text(s.externalReaderTitle, style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                SegmentedChoice(
+                    options = listOf(
+                        "ask" to s.askEveryTime,
+                        "builtin" to s.builtInReader
+                    ),
+                    selected = readerChoice,
+                    onSelect = { selectReader(it) }
+                )
+
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(s.notifyNewBooksTitle, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            s.notifyNewBooksDesc,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Switch(checked = notifyNewBooks, onCheckedChange = { notifyNewBooks = it })
+                }
             }
 
             Spacer(Modifier.height(16.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(s.notifyNewBooksTitle, style = MaterialTheme.typography.titleMedium)
+            SettingsCard(s.settingsGroupNetwork) {
+                Text(s.proxy, style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                SegmentedChoice(
+                    options = listOf(
+                        ProxyMode.NONE to s.proxyOff,
+                        ProxyMode.HTTP to "HTTP",
+                        ProxyMode.SOCKS5 to "SOCKS5"
+                    ),
+                    selected = mode,
+                    onSelect = { mode = it }
+                )
+
+                if (mode != ProxyMode.NONE) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = host,
+                        onValueChange = { host = it },
+                        singleLine = true,
+                        label = { Text(s.proxyHost) },
+                        placeholder = { Text(s.proxyHostHint) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = port,
+                        onValueChange = { port = it.filter { ch -> ch.isDigit() } },
+                        singleLine = true,
+                        label = { Text(s.proxyPort) },
+                        placeholder = { Text(s.proxyPortHint) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = user,
+                        onValueChange = { user = it },
+                        singleLine = true,
+                        label = { Text(s.proxyLoginOptional) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = pass,
+                        onValueChange = { pass = it },
+                        singleLine = true,
+                        label = { Text(s.proxyPasswordOptional) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     Text(
-                        s.notifyNewBooksDesc,
-                        style = MaterialTheme.typography.bodySmall
+                        s.proxyNote,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 8.dp)
                     )
                 }
-                Switch(checked = notifyNewBooks, onCheckedChange = { notifyNewBooks = it })
-            }
 
-            Spacer(Modifier.height(24.dp))
-            Text(s.externalReaderTitle, style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(8.dp))
-            for ((value, label) in listOf(
-                "ask" to s.askEveryTime,
-                "builtin" to s.builtInReader
-            )) {
+                Spacer(Modifier.height(16.dp))
                 Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { selectReader(value) }
-                        .padding(vertical = 6.dp),
+                    Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    RadioButton(selected = readerChoice == value, onClick = { selectReader(value) })
-                    Text(label, modifier = Modifier.padding(start = 8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(s.dohTitle, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            s.dohDesc,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Switch(checked = useDoh, onCheckedChange = { useDoh = it })
+                }
+                if (mode == ProxyMode.SOCKS5) {
+                    Text(
+                        s.dohSocksNote,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
                 }
             }
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(16.dp))
             Button(
                 onClick = {
                     save()
@@ -508,32 +482,118 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodySmall
             )
 
-            Spacer(Modifier.height(24.dp))
-            Button(
-                onClick = {
-                    val send = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, AppLog.text())
-                    }
-                    context.startActivity(Intent.createChooser(send, s.shareLogs))
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text(s.shareLogs) }
+            Spacer(Modifier.height(16.dp))
+            SettingsCard(s.settingsGroupData) {
+                Text(s.backupTitle, style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                Text(s.backupNote, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = { exportPicker.launch("bookmriya-backup.json") },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(s.backupExport) }
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = { importPicker.launch(arrayOf("application/json")) },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(s.backupImport) }
 
-            Spacer(Modifier.height(24.dp))
-            Text(s.backupTitle, style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(8.dp))
-            Text(s.backupNote, style = MaterialTheme.typography.bodySmall)
-            Spacer(Modifier.height(8.dp))
-            Button(
-                onClick = { exportPicker.launch("bookmriya-backup.json") },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text(s.backupExport) }
-            Spacer(Modifier.height(8.dp))
-            Button(
-                onClick = { importPicker.launch(arrayOf("application/json")) },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text(s.backupImport) }
+                Spacer(Modifier.height(16.dp))
+                Button(
+                    onClick = {
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, AppLog.text())
+                        }
+                        context.startActivity(Intent.createChooser(send, s.shareLogs))
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(s.shareLogs) }
+            }
+        }
+    }
+}
+
+/** Картка-група налаштувань із заголовком. */
+@Composable
+private fun SettingsCard(
+    title: String,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    OutlinedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(Modifier.height(16.dp))
+            content()
+        }
+    }
+}
+
+/** Короткий список варіантів сегментованими кнопками. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun <T> SegmentedChoice(
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit
+) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        options.forEachIndexed { index, (value, label) ->
+            SegmentedButton(
+                selected = selected == value,
+                onClick = { onSelect(value) },
+                shape = SegmentedButtonDefaults.itemShape(
+                    index = index,
+                    count = options.size
+                )
+            ) { Text(label) }
+        }
+    }
+}
+
+/** Довгий список варіантів розкривним списком. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun <T> DropdownChoice(
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val label = options.firstOrNull { it.first == selected }?.second ?: ""
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = it }
+    ) {
+        OutlinedTextField(
+            value = label,
+            onValueChange = {},
+            readOnly = true,
+            singleLine = true,
+            trailingIcon = {
+                ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
+            },
+            modifier = Modifier
+                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                .fillMaxWidth()
+        )
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            for ((value, text) in options) {
+                DropdownMenuItem(
+                    text = { Text(text) },
+                    onClick = {
+                        onSelect(value)
+                        expanded = false
+                    }
+                )
+            }
         }
     }
 }
