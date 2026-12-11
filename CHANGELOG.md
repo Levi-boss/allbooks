@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.13 — 2026-12-11
+
+- Reader: a thin progress strip with the page count instead of the slider; tap the strip and the slider slides out over the text, then hides again after the jump
+- Reader: fullscreen — tapping the centre hides the top bar and the system bars, leaving only the text and the progress strip; the text stays below the camera cutout
+- Fixed: the last line of a page was clipped in compact and normal line spacing — the rendered text height now matches the pagination exactly in every spacing mode
+
 ## 0.4.12 — 2026-12-11
 
 - My Books: real covers from FB2 (coverpage) and EPUB (cover-image), cached as thumbnails; books without a cover keep the letter tile
