@@ -4,8 +4,10 @@ import android.app.DownloadManager
 import android.content.Context
 import android.net.Uri
 import android.util.Xml
+import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.MutatePriority
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.scrollBy
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -76,6 +79,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
@@ -91,6 +95,9 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import app.allbooks.net.NetSettings
 import app.allbooks.opds.Entry
 import app.allbooks.opds.Link
@@ -1328,9 +1335,10 @@ private fun BlockContent(
     }
 }
 
-/** Повзунок прогресу читання з підписом (сторінка або відсоток).
- *  Перетягування одразу показує цільовий підпис, перехід — при відпусканні.
- *  Рядок заввишки 40dp (повзунок 32dp + відступи) — рахунок сторінок це враховує. */
+/** Прогрес читання: тонка смужка з підписом (сторінка або відсоток).
+ *  Тап по смужці — виїжджає повзунок поверх тексту (висота рядка в
+ *  розкладці не міняється, рахунок сторінок не стрибає); після переходу
+ *  повзунок ховається назад у смужку. Рядок заввишки 28dp. */
 @Composable
 private fun ReaderProgress(
     value: Float,
@@ -1338,33 +1346,63 @@ private fun ReaderProgress(
     label: (Float) -> String,
     eink: Boolean,
     textColor: Color,
+    bgColor: Color,
     onSeek: (Float) -> Unit
 ) {
     var drag by remember { mutableStateOf<Float?>(null) }
+    var expanded by remember { mutableStateOf(false) }
     val shown = (drag ?: value).coerceIn(0f, max)
     val accent = if (eink) Color.Black else MaterialTheme.colorScheme.primary
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Slider(
-            value = shown,
-            onValueChange = { drag = it },
-            onValueChangeFinished = {
-                drag?.let(onSeek)
-                drag = null
-            },
-            valueRange = 0f..max,
-            colors = SliderDefaults.colors(
-                thumbColor = accent,
-                activeTrackColor = accent,
-                inactiveTrackColor = if (eink) Color(0xFFBDBDBD)
-                    else MaterialTheme.colorScheme.surfaceVariant
-            ),
-            modifier = Modifier.weight(1f).height(32.dp)
-        )
-        Spacer(Modifier.width(12.dp))
-        Text(label(shown), fontSize = 14.sp, color = textColor)
+    val track = if (eink) Color(0xFFBDBDBD)
+        else MaterialTheme.colorScheme.surfaceVariant
+    Box(Modifier.fillMaxWidth().height(28.dp)) {
+        Row(
+            Modifier.fillMaxSize()
+                .clickable { expanded = true }
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier.weight(1f).height(3.dp).background(track)
+            ) {
+                val fraction = if (max > 0f) shown / max else 0f
+                Box(
+                    Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f))
+                        .fillMaxHeight().background(accent)
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Text(label(shown), fontSize = 14.sp, color = textColor)
+        }
+        if (expanded) {
+            Row(
+                Modifier.align(Alignment.BottomCenter)
+                    .fillMaxWidth().height(44.dp)
+                    .background(bgColor)
+                    .clickable { expanded = false }
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Slider(
+                    value = shown,
+                    onValueChange = { drag = it },
+                    onValueChangeFinished = {
+                        drag?.let(onSeek)
+                        drag = null
+                        expanded = false
+                    },
+                    valueRange = 0f..max,
+                    colors = SliderDefaults.colors(
+                        thumbColor = accent,
+                        activeTrackColor = accent,
+                        inactiveTrackColor = track
+                    ),
+                    modifier = Modifier.weight(1f).height(32.dp)
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(label(shown), fontSize = 14.sp, color = textColor)
+            }
+        }
     }
 }
 
@@ -1388,6 +1426,31 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
     // Верхня панель ховається дотиком по тексту (і знову показується):
     // анімацій у читалці нема, тому просто умовний topBar.
     var barsVisible by remember { mutableStateOf(true) }
+
+    // На весь екран: схована верхня панель ховає і системні панелі —
+    // лишається тільки текст і смужка прогресу. Свайп від краю тимчасово
+    // показує системні панелі; вихід із читалки повертає їх.
+    val view = LocalView.current
+    LaunchedEffect(barsVisible) {
+        val window = (context as? Activity)?.window ?: return@LaunchedEffect
+        val controller = WindowCompat.getInsetsController(window, view)
+        if (barsVisible) {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            val window = (context as? Activity)?.window
+            if (window != null) {
+                WindowCompat.getInsetsController(window, view)
+                    .show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
     val focusRequester = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     val savedPos = remember(book) { ReaderStore.position(context, book) }
@@ -1711,9 +1774,9 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                         (maxWidth - (margin * 2).dp).toPx().toInt()
                     }
                     val textHeightPx = with(density) {
-                        // 40dp — рядок повзунка прогресу, 28dp — вертикальні
+                        // 28dp — рядок смужки прогресу, 28dp — вертикальні
                         // відступи сторінки (12dp зверху, 16dp знизу).
-                        (maxHeight - 40.dp - 28.dp).toPx()
+                        (maxHeight - 28.dp - 28.dp).toPx()
                     }
                     LaunchedEffect(
                         blocks, fontSize, lineSpacing, margin, justify, serif,
@@ -1830,6 +1893,7 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                                     },
                                     eink = theme == "eink",
                                     textColor = textColor,
+                                    bgColor = bgColor,
                                     onSeek = { v ->
                                         scope.launch {
                                             pagerState.scrollToPage(
@@ -1880,6 +1944,7 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                             },
                             eink = theme == "eink",
                             textColor = textColor,
+                            bgColor = bgColor,
                             onSeek = { v ->
                                 scope.launch {
                                     listState.scrollToItem(
