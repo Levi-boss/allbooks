@@ -16,6 +16,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -960,7 +961,20 @@ fun CatalogScreen() {
                             )
                         }
                     }
-                    if (settings.feedGrid) {
+                    if (f.entries.isEmpty()) {
+                        // Порожня стрічка (напр. жанри Флібусти сервер
+                        // віддає порожнім XML): замість білого екрана —
+                        // пояснення і повторна спроба.
+                        Column(
+                            Modifier.fillMaxSize().padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(s.feedEmpty)
+                            Spacer(Modifier.height(12.dp))
+                            Button(onClick = { vm.reload() }) { Text(s.retry) }
+                        }
+                    } else if (settings.feedGrid) {
                         FeedGrid(
                             s = s,
                             feed = f,
