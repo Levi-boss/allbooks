@@ -33,12 +33,12 @@ OPDS-клієнт для Android: каталоги електронних кни
 - **Власні каталоги** — додавання URL через меню «+ Додати каталог», опційна авторизація
 - **Завантаження** — з логіном/паролем, з проксі/DoH або у вибрану папку (SAF) — через OkHttp; без авторизації і без проксі/DoH — через системний DownloadManager
 - **Мої книги** — список завантажених файлів, сітка обкладинок, відкриття зовнішньою читалкою або вбудованою; «Продовжити читання»
-- **Вбудована читалка** — FB2, FB2.ZIP, EPUB, TXT; режими прокрутки і сторінок, розмір шрифту (A−/A+) та пам’ять позиції, закладки, зміст, виноски FB2, нічний режим і E-Ink
+- **Вбудована читалка** — FB2, FB2.ZIP, EPUB, TXT; режими прокрутки і сторінок, повзунок прогресу, розмір шрифту (A−/A+), міжрядковий інтервал, поля, вирівнювання по ширині, шрифт із засічками та пам’ять позиції, закладки, зміст, виноски FB2; фони: день, ніч, E-Ink, «Папір», «Сепія»; верхня панель ховається дотиком
 - **Вибране** — книги й автори з каталогів
 - **Підписки** — фонова перевірка нових книг (раз на день), фільтри за ключовими словами і форматом, автозавантаження новинок, накопичення міток «НОВЕ», сповіщення
 - **Резервна копія** — експорт/імпорт налаштувань, каталогів і підписок у JSON
 - **Мережа** — HTTP/SOCKS5 проксі, DNS over HTTPS (Cloudflare)
-- **Тема** — системна / світла / темна, чорна AMOLED, Material You (динамічні кольори)
+- **Тема** — системна / світла / темна, чорна AMOLED; кольори: фірмові або Material You (динамічні)
 - **Мови інтерфейсу** — українська, англійська, російська
 
 </details>
@@ -201,12 +201,12 @@ Supports Flibusta, CoolLib, unglue.it, and custom OPDS catalogs (optional login/
 - **Custom catalogs** — add a URL from the “+ Add catalog” menu, optional authentication
 - **Downloads** — with a login/password, with proxy/DoH, or into a user-picked folder (SAF) — via OkHttp; without authentication and without proxy/DoH — via the system DownloadManager
 - **My books** — local library, cover grid, open with an external reader or the built-in one; “Continue reading”
-- **Built-in reader** — FB2, FB2.ZIP, EPUB, TXT; scroll and paged modes, font size (A−/A+) and last position, bookmarks, table of contents, FB2 footnotes, night mode and E-Ink
+- **Built-in reader** — FB2, FB2.ZIP, EPUB, TXT; scroll and paged modes, progress slider, font size (A−/A+), line spacing, margins, justified text, serif font and last position, bookmarks, table of contents, FB2 footnotes; backgrounds: day, night, E-Ink, Paper, Sepia; top bar hides on tap
 - **Favourites** — books and authors from catalogs
 - **Subscriptions** — daily background check for new books, keyword and format filters, auto-download of new books, accumulating “NEW” badges, notifications
 - **Backup** — export/import of settings, catalogs and subscriptions as JSON
 - **Network** — HTTP/SOCKS5 proxy, DNS over HTTPS (Cloudflare)
-- **Theme** — system / light / dark, black AMOLED, Material You (dynamic colors)
+- **Theme** — system / light / dark, black AMOLED; colors: brand or Material You (dynamic)
 - **UI languages** — Ukrainian, English, Russian
 
 ### Screenshots
@@ -344,12 +344,12 @@ OPDS-клиент для Android: каталоги электронных кни
 - **Свои каталоги** — добавление URL через меню «+ Добавить каталог», опциональная авторизация
 - **Загрузки** — с логином/паролем, с прокси/DoH или в выбранную папку (SAF) — через OkHttp; без авторизации и без прокси/DoH — через системный DownloadManager
 - **Мои книги** — список загруженных файлов, сетка обложек, открытие внешней или встроенной читалкой; «Продолжить чтение»
-- **Встроенная читалка** — FB2, FB2.ZIP, EPUB, TXT; режимы прокрутки и страниц, размер шрифта (A−/A+) и запоминание позиции, закладки, содержание, сноски FB2, ночной режим и E-Ink
+- **Встроенная читалка** — FB2, FB2.ZIP, EPUB, TXT; режимы прокрутки и страниц, ползунок прогресса, размер шрифта (A−/A+), межстрочный интервал, поля, выравнивание по ширине, шрифт с засечками и запоминание позиции, закладки, содержание, сноски FB2; фоны: день, ночь, E-Ink, «Бумага», «Сепия»; верхняя панель скрывается касанием
 - **Избранное** — книги и авторы из каталогов
 - **Подписки** — фоновая проверка новых книг (раз в день), фильтры по ключевым словам и формату, автозагрузка новинок, накопление меток «НОВОЕ», уведомления
 - **Резервная копия** — экспорт/импорт настроек, каталогов и подписок в JSON
 - **Сеть** — HTTP/SOCKS5 прокси, DNS over HTTPS (Cloudflare)
-- **Тема** — системная / светлая / тёмная, чёрная AMOLED, Material You (динамические цвета)
+- **Тема** — системная / светлая / тёмная, чёрная AMOLED; цвета: фирменные или Material You (динамические)
 - **Языки интерфейса** — украинский, английский, русский
 
 ### Скриншоты
