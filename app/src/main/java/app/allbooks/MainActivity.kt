@@ -230,8 +230,8 @@ fun CatalogScreen() {
 
     // Дозвіл на запис файлів (Android 12 і старіше; на 13+ його вже нема —
     // доступ дає вибір папки через файловий менеджер). Питаємо раз при запуску.
-    // Сповіщення тут НЕ питаємо: їх питаємо при першій підписці або
-    // першому завантаженні (maybeAskNotifications), з поясненням.
+    // Сповіщення питаємо теж при першому відкритті, одразу після діалогу
+    // вибору папки (maybeAskNotifications), з поясненням.
     var showNotifExplain by remember { mutableStateOf(false) }
     var pendingNotifAsk by remember { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -244,8 +244,10 @@ fun CatalogScreen() {
         }
     }
 
-    // Сповіщення: питаємо один раз — при першій підписці або першому
-    // завантаженні, з коротким поясненням. Відмовився — більше не питаємо.
+    // Сповіщення: питаємо один раз — при першому відкритті, одразу після
+    // діалогу вибору папки, з коротким поясненням. Виклики при першій
+    // підписці/завантаженні лишаються як запасні. Відмовився — більше
+    // не питаємо.
     fun maybeAskNotifications() {
         if (Build.VERSION.SDK_INT < 33) return
         if (ContextCompat.checkSelfPermission(
@@ -263,6 +265,16 @@ fun CatalogScreen() {
             ) != PackageManager.PERMISSION_GRANTED
         ) {
             permissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+    }
+
+    // Сповіщення — відразу при першому відкритті, щойно закриється діалог
+    // вибору папки (щоб діалоги не накладалися один на одного). На
+    // наступних запусках maybeAskNotifications нічого не робить: дозвіл
+    // уже є або вже питали.
+    LaunchedEffect(settings.folderChosen, folderSetupDismissed) {
+        if (settings.folderChosen || folderSetupDismissed) {
+            maybeAskNotifications()
         }
     }
 
@@ -439,8 +451,8 @@ fun CatalogScreen() {
         )
     }
 
-    // Пояснення перед системним запитом на сповіщення (перша підписка
-    // або перше завантаження). «Не треба» — більше не питаємо.
+    // Пояснення перед системним запитом на сповіщення (перше відкриття
+    // застосунку). «Не треба» — більше не питаємо.
     if (showNotifExplain) {
         AlertDialog(
             onDismissRequest = { showNotifExplain = false },
