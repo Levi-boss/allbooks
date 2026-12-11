@@ -3,10 +3,13 @@ package app.allbooks
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.DocumentsContract
+import android.util.Base64
 import android.util.Xml
 import android.widget.Toast
 import androidx.core.content.FileProvider
@@ -14,8 +17,11 @@ import app.allbooks.net.NetSettings
 import org.xmlpull.v1.XmlPullParser
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStream
+import java.net.URLDecoder
 import java.nio.charset.Charset
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -182,7 +188,10 @@ object MyBooks {
         val sorted = out.sortedByDescending { it.sortKey }
         // Порожній або неповний список (наприклад, втрачено дозвіл
         // на SAF-папку) не чистить кеш — інакше книги розбираються заново.
-        if (sorted.isNotEmpty()) pruneMetaCache(context, sorted.map { it.fileName }.toSet())
+        if (sorted.isNotEmpty()) {
+            pruneMetaCache(context, sorted.map { it.fileName }.toSet())
+            pruneCoverCache(context, sorted)
+        }
         return sorted
     }
 
@@ -292,6 +301,230 @@ object MyBooks {
         }
         if (meta != null) saveMetaCache(context, book, meta)
         return meta
+    }
+
+    // --- Обкладинки для «Моїх книг»: справжня картинка з FB2
+    // (<coverpage> → <binary>) або EPUB (manifest cover-image).
+    // Мініатюра кешується файлом у filesDir/covers; нема обкладинки —
+    // маркер .none, щоб не сканувати книгу при кожному відкритті. ---
+
+    private const val COVER_FB2_LIMIT = 32 * 1024 * 1024
+    private const val COVER_IMAGE_LIMIT = 8 * 1024 * 1024
+
+    private fun coverBaseName(book: MyBook): String {
+        val digest = MessageDigest.getInstance("SHA-1")
+            .digest(metaKey(book).toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun coverCacheFile(context: Context, book: MyBook, ext: String): File =
+        File(File(context.filesDir, "covers"), coverBaseName(book) + ext)
+
+    /** Чистка кешу обкладинок: мініатюри видалених книг. */
+    private fun pruneCoverCache(context: Context, alive: List<MyBook>) {
+        val dir = File(context.filesDir, "covers")
+        val files = dir.listFiles() ?: return
+        val keep = alive.map { coverBaseName(it) }.toSet()
+        files.forEach { f ->
+            if (f.name.substringBeforeLast('.') !in keep) f.delete()
+        }
+    }
+
+    /** Мініатюра обкладинки: з кешу або витягти з файлу. Тільки FB2 і
+     * EPUB; решта — null (плитка з літерою). Поза головним потоком. */
+    fun loadCover(context: Context, book: MyBook): Bitmap? {
+        val lower = book.fileName.lowercase()
+        if (!lower.endsWith(".fb2") && !lower.endsWith(".fb2.zip") &&
+            !lower.endsWith(".epub")
+        ) return null
+        val jpg = coverCacheFile(context, book, ".jpg")
+        val none = coverCacheFile(context, book, ".none")
+        return try {
+            if (jpg.isFile) BitmapFactory.decodeFile(jpg.path)?.let { return it }
+            if (none.isFile) return null
+            val bitmap = extractCoverBytes(context, book, lower)
+                ?.let { decodeCoverThumb(it) }
+            jpg.parentFile?.mkdirs()
+            if (bitmap == null) {
+                none.writeBytes(ByteArray(0))
+                null
+            } else {
+                FileOutputStream(jpg).use {
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 80, it)
+                }
+                bitmap
+            }
+        } catch (e: Exception) {
+            AppLog.d("BookCover failed: ${book.fileName}: ${e.message}")
+            null
+        }
+    }
+
+    private fun extractCoverBytes(
+        context: Context,
+        book: MyBook,
+        lower: String
+    ): ByteArray? = when {
+        lower.endsWith(".epub") -> extractEpubCover(context, book)
+        lower.endsWith(".fb2.zip") -> {
+            val stream = Reader.openStream(context, ReaderBook.fromMyBook(book))
+            stream?.use {
+                ZipInputStream(it).use { zip ->
+                    var found: ByteArray? = null
+                    var e = zip.nextEntry
+                    while (e != null && found == null) {
+                        if (!e.isDirectory && e.name.lowercase().endsWith(".fb2")) {
+                            found = zip.readBounded(COVER_FB2_LIMIT)
+                                ?.let { b -> fb2CoverBytes(b) }
+                        }
+                        zip.closeEntry()
+                        e = zip.nextEntry
+                    }
+                    found
+                }
+            }
+        }
+        else -> {
+            val stream = Reader.openStream(context, ReaderBook.fromMyBook(book))
+            stream?.use { it.readBounded(COVER_FB2_LIMIT)?.let { b -> fb2CoverBytes(b) } }
+        }
+    }
+
+    private fun fb2CoverBytes(bytes: ByteArray): ByteArray? {
+        // Latin-1: байт у символ без втрат. coverpage, id і base64 —
+        // чистий ASCII, тож кодування самого FB2 тут не важливе.
+        val text = String(bytes, Charsets.ISO_8859_1)
+        val base64 = fb2CoverBase64(text) ?: return null
+        return try {
+            Base64.decode(base64, Base64.DEFAULT)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** Base64 обкладинки з тексту FB2: <coverpage> вказує на <binary>;
+     * без coverpage — binary з «cover» в id. Чиста функція для тестів. */
+    internal fun fb2CoverBase64(text: String): String? {
+        val coverId = Regex(
+            "<coverpage[^>]*>.*?(?:l:href|xlink:href|href)\\s*=\\s*\"#([^\"]+)\"",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        ).find(text)?.groupValues?.getOrNull(1)
+        if (coverId != null) {
+            binaryBase64(text, coverId)?.let { return it }
+        }
+        // Запасний варіант: перший binary, чий id містить «cover».
+        val anyBinary = Regex(
+            "<binary[^>]*\\bid\\s*=\\s*\"([^\"]*cover[^\"]*)\"[^>]*>" +
+                "([A-Za-z0-9+/=\\s]+)</binary>",
+            RegexOption.IGNORE_CASE
+        )
+        return anyBinary.find(text)?.groupValues?.getOrNull(2)
+    }
+
+    private fun binaryBase64(text: String, id: String): String? = Regex(
+        "<binary[^>]*\\bid\\s*=\\s*\"" + Regex.escape(id) + "\"[^>]*>" +
+            "([A-Za-z0-9+/=\\s]+)</binary>",
+        RegexOption.IGNORE_CASE
+    ).find(text)?.groupValues?.getOrNull(1)
+
+    // EPUB: container.xml → OPF → href обкладинки з manifest;
+    // другим проходом читаємо саму картинку з архіву.
+    private fun extractEpubCover(context: Context, book: MyBook): ByteArray? {
+        var container: ByteArray? = null
+        val opfs = mutableMapOf<String, ByteArray>()
+        val first = Reader.openStream(context, ReaderBook.fromMyBook(book)) ?: return null
+        first.use {
+            ZipInputStream(it).use { zip ->
+                var e = zip.nextEntry
+                while (e != null) {
+                    val name = e.name.lowercase()
+                    if (!e.isDirectory && name == "meta-inf/container.xml") {
+                        container = zip.readBounded(4 * 1024 * 1024) ?: return null
+                    } else if (!e.isDirectory && name.endsWith(".opf")) {
+                        opfs[name] = zip.readBounded(4 * 1024 * 1024) ?: return null
+                    }
+                    zip.closeEntry()
+                    e = zip.nextEntry
+                }
+            }
+        }
+        if (opfs.isEmpty()) return null
+        val opfPath = container?.let { rootfilePath(it) }?.lowercase()
+            ?.takeIf { it in opfs } ?: opfs.keys.first()
+        val href = epubCoverHref(decodeXmlHead(opfs.getValue(opfPath))) ?: return null
+        val entryPath = resolveEpubPath(opfPath, href)
+        val second = Reader.openStream(context, ReaderBook.fromMyBook(book)) ?: return null
+        return second.use {
+            ZipInputStream(it).use { zip ->
+                var found: ByteArray? = null
+                var e = zip.nextEntry
+                while (e != null && found == null) {
+                    if (!e.isDirectory && e.name.lowercase() == entryPath) {
+                        found = zip.readBounded(COVER_IMAGE_LIMIT)
+                    }
+                    zip.closeEntry()
+                    e = zip.nextEntry
+                }
+                found
+            }
+        }
+    }
+
+    /** Href обкладинки з OPF: properties="cover-image", інакше
+     * <meta name="cover">, інакше item з «cover» в id. Для тестів. */
+    internal fun epubCoverHref(opfText: String): String? {
+        val items = Regex("<item\\b[^>]*>", RegexOption.IGNORE_CASE)
+            .findAll(opfText).map { it.value }.toList()
+        fun attr(tag: String, name: String): String? = Regex(
+            "\\b" + name + "\\s*=\\s*\"([^\"]*)\"", RegexOption.IGNORE_CASE
+        ).find(tag)?.groupValues?.getOrNull(1)
+        items.firstOrNull {
+            attr(it, "properties")?.contains("cover-image") == true
+        }?.let { attr(it, "href")?.let { href -> return href } }
+        val coverId = Regex("<meta\\b[^>]*>", RegexOption.IGNORE_CASE)
+            .findAll(opfText).map { it.value }
+            .firstOrNull { attr(it, "name")?.lowercase() == "cover" }
+            ?.let { attr(it, "content") }
+        if (coverId != null) {
+            items.firstOrNull { attr(it, "id") == coverId }
+                ?.let { attr(it, "href")?.let { href -> return href } }
+        }
+        return items.firstOrNull {
+            attr(it, "id")?.contains("cover", ignoreCase = true) == true &&
+                attr(it, "media-type")?.startsWith("image") == true
+        }?.let { attr(it, "href") }
+    }
+
+    /** Шлях запису в архіві: href відносно папки OPF, без ../ і %XX. */
+    internal fun resolveEpubPath(opfPath: String, href: String): String {
+        val decoded = try {
+            URLDecoder.decode(href, "UTF-8")
+        } catch (e: Exception) {
+            href
+        }
+        val dir = opfPath.substringBeforeLast('/', "")
+        val joined = if (dir.isEmpty()) decoded else "$dir/$decoded"
+        val parts = mutableListOf<String>()
+        for (part in joined.split('/')) {
+            when (part) {
+                "", "." -> {}
+                ".." -> if (parts.isNotEmpty()) parts.removeAt(parts.lastIndex)
+                else -> parts.add(part)
+            }
+        }
+        return parts.joinToString("/").lowercase()
+    }
+
+    /** Мініатюра: декодування з даунсемплінгом до висоти ~336 px
+     * (плитка 56×84 dp на щільних екранах). */
+    private fun decodeCoverThumb(bytes: ByteArray): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (bounds.outHeight / (sample * 2) >= 336) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
     }
 
     // Початок XML: кодування з декларації, без DOCTYPE, HTML-сутності —

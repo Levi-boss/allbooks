@@ -1,5 +1,7 @@
 package app.allbooks
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +42,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -267,27 +271,46 @@ private fun BookRow(
     var menuExpanded by remember { mutableStateOf(false) }
     val canRead = Reader.supports(book.fileName)
     val title = book.meta?.title?.takeIf { it.isNotBlank() } ?: book.displayName
+    // Справжня обкладинка з файлу (FB2/EPUB), мініатюра з кешу;
+    // поки нема або книга без обкладинки — плитка з літерою.
+    val context = LocalContext.current
+    var cover by remember(book.fileName, book.size, book.modified) {
+        mutableStateOf<Bitmap?>(null)
+    }
+    LaunchedEffect(book.fileName, book.size, book.modified) {
+        cover = withContext(Dispatchers.IO) { MyBooks.loadCover(context, book) }
+    }
     Row(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.Top
     ) {
-        // У локальних файлів обкладинки нема — плитка з першою
-        // літерою назви, як у сітці каталогу.
-        Box(
-            Modifier
-                .size(width = 56.dp, height = 84.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                title.take(1).uppercase(),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
+        val bitmap = cover
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(width = 56.dp, height = 84.dp)
+                    .clip(RoundedCornerShape(8.dp))
             )
+        } else {
+            Box(
+                Modifier
+                    .size(width = 56.dp, height = 84.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    title.take(1).uppercase(),
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
