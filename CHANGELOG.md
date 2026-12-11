@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.11 — 2026-12-11
+
+- Design: brand colors or Material You — a new Colors switch in Settings; headings follow the chosen scheme instead of a fixed red
+- Catalog feeds: the top bar shows the full feed title and collapses on scroll, with no duplicated heading below it
+- "Continue reading" is an extended button with a book icon and a label instead of a round play button
+- Book page: format chips are one tone, 48 dp tall, marked ✓ when downloaded and ⬇ when not (the old white-on-grey looked disabled)
+- My Books: rows have a cover tile with the title's first letter, one main Read/Open button, and the rest of the actions in a ⋮ menu
+- Reader: Paper and Sepia backgrounds next to day, night and E-Ink; an icon top bar that hides on tap; a progress slider instead of a tiny page counter; text settings — line spacing, margins, justified text, serif font
+- Settings: grouped into cards (Interface, Reading and downloads, Network, Data) with segmented buttons and dropdowns instead of long radio lists
+- Notifications: the permission is asked at first launch, right after the download-folder dialog, instead of waiting for the first subscription or download
+- Docs: README features and all 10 screenshots refreshed for the new design
+- Tests: 108 unit tests (was 105)
+
 ## 0.4.10 — 2026-12-04
 
 - F-Droid: release builds are reproducible now — the version lives as literals in defaultConfig (so F-Droid reads it without running Gradle), the signature has no dependency-metadata block, and ART profiles are omitted, so the APK is byte-identical across machines

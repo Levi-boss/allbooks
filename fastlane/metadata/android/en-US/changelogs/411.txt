@@ -1,0 +1,2 @@
+- Design refresh: brand or Material You colors, full feed titles, clearer format chips, My Books cover tiles
+- Reader: Paper and Sepia backgrounds, progress slider, line spacing/margins/justification/serif; notification permission asked at first launch
