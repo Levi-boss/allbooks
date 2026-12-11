@@ -1991,7 +1991,8 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
     if (showSheet) {
         ModalBottomSheet(
             onDismissRequest = { showSheet = false },
-            containerColor = sheetColor
+            containerColor = sheetColor,
+            contentColor = barContentColor
         ) {
             LazyColumn(
                 Modifier.fillMaxWidth(),
@@ -2220,7 +2221,8 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
     footnote?.let { (label, text) ->
         ModalBottomSheet(
             onDismissRequest = { footnote = null },
-            containerColor = sheetColor
+            containerColor = sheetColor,
+            contentColor = barContentColor
         ) {
             LazyColumn(
                 Modifier.fillMaxWidth(),
