@@ -48,6 +48,7 @@ import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
@@ -81,8 +82,10 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -151,6 +154,36 @@ data class PagePiece(val blockIndex: Int, val start: Int, val end: Int)
 /** Сторінка читалки: шматки блоків, що вміщуються на один екран. */
 data class Page(val pieces: List<PagePiece>)
 
+/** Налаштування тексту читалки: розмір шрифту, міжрядковий інтервал
+ *  (додаток до розміру, sp), вирівнювання по ширині, шрифт із засічками.
+ *  Один об'єкт і для вимірювання сторінок, і для рендеру — щоб рахунок
+ *  сторінок не розходився з виглядом тексту. */
+internal data class ReaderText(
+    val fontSize: Float,
+    val lineSpacing: Float = 8f,
+    val justify: Boolean = false,
+    val serif: Boolean = false
+) {
+    val fontFamily: FontFamily
+        get() = if (serif) FontFamily.Serif else FontFamily.Default
+    val textAlign: TextAlign
+        get() = if (justify) TextAlign.Justify else TextAlign.Start
+
+    fun paraStyle(): TextStyle = TextStyle(
+        fontSize = fontSize.sp,
+        lineHeight = (fontSize + lineSpacing).sp,
+        fontFamily = fontFamily,
+        textAlign = textAlign
+    )
+
+    fun headingStyle(): TextStyle = TextStyle(
+        fontSize = (fontSize + 4f).sp,
+        lineHeight = 28.sp,
+        fontWeight = FontWeight.Bold,
+        fontFamily = fontFamily
+    )
+}
+
 /**
  * Розбити блоки книги на сторінки за виміряною висотою рядків.
  * Межі сторінок — тільки між рядками; заголовок не розривається.
@@ -160,20 +193,13 @@ data class Page(val pieces: List<PagePiece>)
 internal fun paginate(
     blocks: List<Block>,
     measurer: TextMeasurer,
-    fontSizeSp: Float,
+    text: ReaderText,
     textWidthPx: Int,
     textHeightPx: Float,
     density: Density
 ): List<Page> {
-    val paraStyle = TextStyle(
-        fontSize = fontSizeSp.sp,
-        lineHeight = (fontSizeSp + 8f).sp
-    )
-    val headingStyle = TextStyle(
-        fontSize = (fontSizeSp + 4f).sp,
-        lineHeight = 28.sp,
-        fontWeight = FontWeight.Bold
-    )
+    val paraStyle = text.paraStyle()
+    val headingStyle = text.headingStyle()
     val headingTopPx = with(density) { 16.dp.toPx() }
     val headingBottomPx = with(density) { 8.dp.toPx() }
     val paraBottomPx = with(density) { 12.dp.toPx() }
@@ -963,6 +989,42 @@ object ReaderStore {
             .putFloat("font_sp", size).apply()
     }
 
+    /** Міжрядковий інтервал читалки: додаток до розміру шрифту (sp). */
+    fun lineSpacing(c: Context): Float =
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getFloat("line_spacing", 8f)
+
+    fun saveLineSpacing(c: Context, v: Float) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putFloat("line_spacing", v).apply()
+    }
+
+    /** Бокові поля тексту читалки (dp). */
+    fun margin(c: Context): Int =
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("margin_dp", 20)
+
+    fun saveMargin(c: Context, v: Int) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putInt("margin_dp", v).apply()
+    }
+
+    /** Вирівнювання тексту читалки по ширині. */
+    fun justify(c: Context): Boolean =
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("justify", false)
+
+    fun saveJustify(c: Context, on: Boolean) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean("justify", on).apply()
+    }
+
+    /** Шрифт із засічками у читалці. */
+    fun serif(c: Context): Boolean =
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("serif", false)
+
+    fun saveSerif(c: Context, on: Boolean) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean("serif", on).apply()
+    }
+
     // Ключ позиції: ім'я файлу + розмір, якщо відомий. Дві різні книги
     // з однаковим іменем більше не ділять одну позицію. Розмір береться
     // з книги (SAF і DownloadManager файлу не мають), файл — запасний шлях.
@@ -1181,7 +1243,7 @@ private fun BlockContent(
     block: Block,
     from: Int,
     to: Int,
-    fontSize: Float,
+    text: ReaderText,
     textColor: Color,
     headingColor: Color,
     eink: Boolean,
@@ -1193,20 +1255,23 @@ private fun BlockContent(
             block.text,
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
-            fontSize = (fontSize + 4f).sp,
+            fontSize = (text.fontSize + 4f).sp,
+            fontFamily = text.fontFamily,
             color = headingColor,
             modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
         )
         is Block.Para -> {
-            val text = block.text.substring(from, to.coerceAtMost(block.text.length))
+            val paraText = block.text.substring(from, to.coerceAtMost(block.text.length))
             val visibleNotes = block.notes.filter {
                 notes.containsKey(it.id) && it.offset in from until to
             }
             if (visibleNotes.isEmpty()) {
                 Text(
-                    text,
-                    fontSize = fontSize.sp,
-                    lineHeight = (fontSize + 8f).sp,
+                    paraText,
+                    fontSize = text.fontSize.sp,
+                    lineHeight = (text.fontSize + text.lineSpacing).sp,
+                    fontFamily = text.fontFamily,
+                    textAlign = text.textAlign,
                     color = textColor,
                     modifier = Modifier.padding(bottom = 12.dp)
                 )
@@ -1219,12 +1284,12 @@ private fun BlockContent(
                     else MaterialTheme.colorScheme.primary
                 val annotated = remember(block, from, to, notes, accentColor) {
                     buildAnnotatedString {
-                        append(text)
+                        append(paraText)
                         val accent = SpanStyle(color = accentColor)
                         for (ref in visibleNotes) {
                             val start = (ref.offset - from).coerceAtLeast(0)
                             val end = (ref.offset + ref.label.length - from)
-                                .coerceAtMost(text.length)
+                                .coerceAtMost(paraText.length)
                             if (start in 0 until end) {
                                 addStyle(accent, start, end)
                                 addStringAnnotation("footnote", ref.id, start, end)
@@ -1234,11 +1299,7 @@ private fun BlockContent(
                 }
                 ClickableText(
                     text = annotated,
-                    style = TextStyle(
-                        fontSize = fontSize.sp,
-                        lineHeight = (fontSize + 8f).sp,
-                        color = textColor
-                    ),
+                    style = text.paraStyle().copy(color = textColor),
                     modifier = Modifier.padding(bottom = 12.dp),
                     onClick = { offset ->
                         // Діапазон в 1 символ: запит [offset, offset)
@@ -1313,6 +1374,11 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
     var footnote by remember { mutableStateOf<Pair<String, String>?>(null) }
     var failed by remember { mutableStateOf(false) }
     var fontSize by remember { mutableStateOf(ReaderStore.fontSize(context)) }
+    var lineSpacing by remember { mutableStateOf(ReaderStore.lineSpacing(context)) }
+    var margin by remember { mutableStateOf(ReaderStore.margin(context)) }
+    var justify by remember { mutableStateOf(ReaderStore.justify(context)) }
+    var serif by remember { mutableStateOf(ReaderStore.serif(context)) }
+    val readerText = ReaderText(fontSize, lineSpacing, justify, serif)
     var theme by remember { mutableStateOf(ReaderStore.theme(context)) }
     // Верхня панель ховається дотиком по тексту (і знову показується):
     // анімацій у читалці нема, тому просто умовний topBar.
@@ -1626,14 +1692,17 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                 BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
                     val density = LocalDensity.current
                     val textWidthPx = with(density) {
-                        (maxWidth - 40.dp).toPx().toInt()
+                        (maxWidth - (margin * 2).dp).toPx().toInt()
                     }
                     val textHeightPx = with(density) {
                         // 40dp — рядок повзунка прогресу, 24dp — вертикальні
                         // відступи сторінки (12dp зверху і знизу).
                         (maxHeight - 40.dp - 24.dp).toPx()
                     }
-                    LaunchedEffect(blocks, fontSize, maxWidth, maxHeight, paged, density) {
+                    LaunchedEffect(
+                        blocks, fontSize, lineSpacing, margin, justify, serif,
+                        maxWidth, maxHeight, paged, density
+                    ) {
                         val list = blocks ?: return@LaunchedEffect
                         val anchor = pendingAnchor?.also { pendingAnchor = null }
                             ?: if (restoredBook != book.fileName) null
@@ -1642,7 +1711,7 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                                 ?.let { it.blockIndex to it.start }
                         val computed = withContext(Dispatchers.Default) {
                             paginate(
-                                list, measurer, fontSize,
+                                list, measurer, readerText,
                                 textWidthPx, textHeightPx, density
                             )
                         }
@@ -1718,14 +1787,14 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                                     ) {
                                         Column(
                                             Modifier.fillMaxSize().padding(
-                                                horizontal = 20.dp, vertical = 12.dp
+                                                horizontal = margin.dp, vertical = 12.dp
                                             )
                                         ) {
                                             for (piece in page.pieces) {
                                                 val block = items[piece.blockIndex]
                                                 BlockContent(
                                                     block, piece.start, piece.end,
-                                                    fontSize, textColor, headingColor,
+                                                    readerText, textColor, headingColor,
                                                     theme == "eink", notes
                                                 ) { label, text ->
                                                     footnote = label to text
@@ -1769,7 +1838,7 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                                 // Виноски (ClickableText) обробляють дотик самі.
                                 detectTapGestures(onTap = { barsVisible = !barsVisible })
                             },
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
+                        contentPadding = PaddingValues(horizontal = margin.dp, vertical = 12.dp)
                     ) {
                         itemsIndexed(items, key = { index, _ -> index }) { _, block ->
                             val len = when (block) {
@@ -1778,7 +1847,7 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                             }
                             BlockContent(
                                 block, 0, len,
-                                fontSize, textColor, headingColor, theme == "eink", notes
+                                readerText, textColor, headingColor, theme == "eink", notes
                             ) { label, text -> footnote = label to text }
                         }
                     }
@@ -1864,6 +1933,90 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                                 enabled = theme != value
                             ) { Text(label) }
                         }
+                    }
+                }
+                item {
+                    Text(
+                        s.readerSpacing,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    )
+                }
+                item {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        for ((value, label) in listOf(
+                            4f to s.readerSpacingCompact,
+                            8f to s.readerSpacingNormal,
+                            14f to s.readerSpacingLoose
+                        )) {
+                            Button(
+                                onClick = {
+                                    lineSpacing = value
+                                    ReaderStore.saveLineSpacing(context, value)
+                                },
+                                enabled = lineSpacing != value
+                            ) { Text(label) }
+                        }
+                    }
+                }
+                item {
+                    Text(
+                        s.readerMargins,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    )
+                }
+                item {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        for ((value, label) in listOf(
+                            12 to s.readerMarginsNarrow,
+                            20 to s.readerMarginsNormal,
+                            32 to s.readerMarginsWide
+                        )) {
+                            Button(
+                                onClick = {
+                                    margin = value
+                                    ReaderStore.saveMargin(context, value)
+                                },
+                                enabled = margin != value
+                            ) { Text(label) }
+                        }
+                    }
+                }
+                item {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(s.readerJustify, Modifier.weight(1f))
+                        Switch(
+                            checked = justify,
+                            onCheckedChange = {
+                                justify = it
+                                ReaderStore.saveJustify(context, it)
+                            }
+                        )
+                    }
+                }
+                item {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(s.readerSerif, Modifier.weight(1f))
+                        Switch(
+                            checked = serif,
+                            onCheckedChange = {
+                                serif = it
+                                ReaderStore.saveSerif(context, it)
+                            }
+                        )
                     }
                 }
                 item {
@@ -1971,7 +2124,8 @@ fun ReaderScreen(s: AppStrings, book: ReaderBook, dark: Boolean, onBack: () -> U
                     Text(
                         text,
                         fontSize = fontSize.sp,
-                        lineHeight = (fontSize + 8f).sp,
+                        lineHeight = (fontSize + lineSpacing).sp,
+                        fontFamily = readerText.fontFamily,
                         color = textColor
                     )
                 }
