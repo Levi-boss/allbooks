@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.12 — 2026-12-11
+
+- My Books: real covers from FB2 (coverpage) and EPUB (cover-image), cached as thumbnails; books without a cover keep the letter tile
+- Fixed: the last line of a reader page was clipped by the progress slider when the page ended mid-paragraph; there is more space under the text now
+- Fixed: reader top bar icons were black on black with a light app theme and the night reader background — they now follow the reader background
+- Reader: softer text on Paper (#3D382F) and Sepia (#715A45)
+- Settings: the AMOLED switch is hidden while the effective theme is light, where it did nothing
+- Tests: 115 unit tests (was 108)
+
 ## 0.4.11 — 2026-12-11
 
 - Design: brand colors or Material You — a new Colors switch in Settings; headings follow the chosen scheme instead of a fixed red
