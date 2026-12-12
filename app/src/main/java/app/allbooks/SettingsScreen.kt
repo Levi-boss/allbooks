@@ -4,6 +4,9 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -16,9 +19,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
@@ -391,7 +398,7 @@ fun SettingsScreen(
             }
 
             Spacer(Modifier.height(16.dp))
-            SettingsCard(s.settingsGroupNetwork) {
+            CollapsibleSettingsCard(s.settingsGroupNetwork) {
                 Text(s.proxy, style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
                 SegmentedChoice(
@@ -487,7 +494,7 @@ fun SettingsScreen(
             )
 
             Spacer(Modifier.height(16.dp))
-            SettingsCard(s.settingsGroupData) {
+            CollapsibleSettingsCard(s.settingsGroupData) {
                 Text(s.backupTitle, style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
                 Text(s.backupNote, style = MaterialTheme.typography.bodySmall)
@@ -513,6 +520,88 @@ fun SettingsScreen(
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text(s.shareLogs) }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            SettingsCard(s.settingsGroupAbout) {
+                val version = remember {
+                    try {
+                        context.packageManager
+                            .getPackageInfo(context.packageName, 0).versionName
+                    } catch (e: Exception) {
+                        ""
+                    }
+                }
+                Text(
+                    "BookMriya $version",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(s.aboutDesc, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(8.dp))
+                AboutLink(s.aboutGithub, "https://github.com/Levi-boss/allbooks")
+                AboutLink(
+                    s.aboutReleases,
+                    "https://github.com/Levi-boss/allbooks/releases"
+                )
+                AboutLink(
+                    s.aboutPrivacy,
+                    "https://github.com/Levi-boss/allbooks/blob/main/PRIVACY.md"
+                )
+                AboutLink(
+                    s.aboutLicense,
+                    "https://github.com/Levi-boss/allbooks/blob/main/LICENSE"
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AboutLink(label: String, url: String) {
+    val context = LocalContext.current
+    TextButton(
+        onClick = {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        },
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(label, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+/** Картка-група під спойлером: заголовок розкриває/ховає вміст. */
+@Composable
+private fun CollapsibleSettingsCard(
+    title: String,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    OutlinedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    if (expanded) Icons.Filled.KeyboardArrowUp
+                    else Icons.Filled.KeyboardArrowDown,
+                    contentDescription = title
+                )
+            }
+            AnimatedVisibility(expanded) {
+                Column {
+                    Spacer(Modifier.height(16.dp))
+                    content()
+                }
             }
         }
     }

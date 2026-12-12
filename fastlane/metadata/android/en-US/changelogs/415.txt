@@ -1,3 +1,4 @@
 - Home: with a custom catalog added, catalogs become small tiles, 4 per row
 - Catalog logos are pulled from the catalog sites, with a generated letter tile as fallback
 - Feed grid: 3 covers per row instead of 2
+- Settings: Network and Data collapsed under spoilers; new About section
