@@ -5,6 +5,8 @@
 - Home: once a custom catalog is added, catalogs become small tiles, 4 per row, instead of large cards
 - Home: catalog logos are pulled from the catalog sites; when a site has none, a generated letter tile in the catalog's own colour is shown
 - Feed grid: 3 covers per row instead of 2
+- Settings: the Network and Data sections are collapsed under spoilers
+- Settings: an About section with the version, source code, releases, privacy policy and license links
 
 ## 0.4.14 — 2026-12-11
 
