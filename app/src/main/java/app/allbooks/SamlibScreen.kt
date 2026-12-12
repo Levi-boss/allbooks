@@ -466,10 +466,15 @@ private fun SamlibWebView(url: String) {
                             "m.content='width=device-width,initial-scale=1';" +
                             "document.head.appendChild(m);" +
                             "var st=document.createElement('style');" +
-                            "st.innerHTML='body{font-size:19px!important;" +
-                            "line-height:1.45!important;margin:8px!important}" +
-                            "*{max-width:100%!important;box-sizing:border-box}" +
-                            "table{width:auto!important}" +
+                            "st.innerHTML='html,body{overflow-x:hidden!important}" +
+                            "body{font-size:19px!important;" +
+                            "line-height:1.45!important;margin:8px!important;" +
+                            "word-wrap:break-word!important}" +
+                            "*{max-width:100%!important;box-sizing:border-box;" +
+                            "white-space:normal!important}" +
+                            "table{width:100%!important;table-layout:fixed!important}" +
+                            "td,th{word-wrap:break-word!important}" +
+                            "img{height:auto!important}" +
                             "input,select{font-size:19px!important}';" +
                             "document.head.appendChild(st);})()",
                             null
