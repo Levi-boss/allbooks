@@ -127,7 +127,7 @@ object Samlib {
             if (!seen.add(workUrl)) continue
             // Автор: посилання /<літера>/<автор>[/] перед твором
             val authorMatch = Regex(
-                """(?is)<a\s+href="?(/[a-z]/[a-z0-9_\-]+)/?"[^>]*>(.*?)</a>"""
+                """(?is)<a\s+href="?(/[a-z]/[a-z0-9_\-]+)/?"?[^>]*>(.*?)</a>"""
             ).find(b.substring(0, work.range.first))
             val author = authorMatch?.let { clean(it.groupValues[2]) }
                 ?: fallbackAuthor
