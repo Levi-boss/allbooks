@@ -68,7 +68,7 @@ private fun iconUrls(c: Catalog): List<String> {
     }
 }
 
-// Кольори згенерованих монограм: кожен каталог має свій, за хешем назви.
+// Кольори згенерованих монограм: у кожного каталогу свій, за хешем назви.
 private val MONOGRAM_COLORS = listOf(
     0xFF5B7C99, 0xFF7A6C9B, 0xFF4E7A5A, 0xFF9B6B4E,
     0xFF8A5A6B, 0xFF4E6E7A, 0xFF6B7A4E, 0xFF7A5A4E
