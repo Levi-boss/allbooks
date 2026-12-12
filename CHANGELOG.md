@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.15 — 2026-12-12
+
+- Home: once a custom catalog is added, catalogs become small tiles, 4 per row, instead of large cards
+- Home: catalog logos are pulled from the catalog sites; when a site has none, a generated letter tile in the catalog's own colour is shown
+- Feed grid: 3 covers per row instead of 2
+
 ## 0.4.14 — 2026-12-11
 
 - Fixed: an empty catalog section (Flibusta genres are currently served empty) showed a blank screen — it now explains itself and offers a retry
