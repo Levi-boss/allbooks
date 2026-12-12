@@ -305,3 +305,54 @@ object Samlib {
         return file
     }
 }
+
+/** Автор у бібліотеці SamLib: відомі твори і позначені як нові. */
+data class SamlibAuthor(
+    val name: String,
+    val url: String,
+    val known: Set<String> = emptySet(),
+    val fresh: Set<String> = emptySet()
+)
+
+/**
+ * Бібліотека авторів SamLib у SharedPreferences.
+ * Формат рядка: name\turl\tknown1,known2\tfresh1,fresh2
+ */
+object SamlibAuthors {
+    private const val PREFS = "samlib_authors"
+    private const val KEY = "authors"
+
+    fun encode(list: List<SamlibAuthor>): String = list.joinToString("\n") {
+        listOf(
+            it.name.replace("\t", " ").replace("\n", " "),
+            it.url,
+            it.known.joinToString(","),
+            it.fresh.joinToString(",")
+        ).joinToString("\t")
+    }
+
+    fun decode(text: String): List<SamlibAuthor> =
+        text.lineSequence().filter { it.isNotBlank() }.mapNotNull { line ->
+            val f = line.split("\t")
+            if (f.size < 2 || f[1].isBlank()) return@mapNotNull null
+            SamlibAuthor(
+                name = f[0],
+                url = f[1],
+                known = f.getOrNull(2)?.split(',')
+                    ?.filter { it.isNotBlank() }?.toSet() ?: emptySet(),
+                fresh = f.getOrNull(3)?.split(',')
+                    ?.filter { it.isNotBlank() }?.toSet() ?: emptySet()
+            )
+        }.toList()
+
+    fun load(context: Context): List<SamlibAuthor> =
+        decode(
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY, "") ?: ""
+        )
+
+    fun save(context: Context, list: List<SamlibAuthor>) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY, encode(list)).apply()
+    }
+}

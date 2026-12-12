@@ -138,6 +138,19 @@ class SamlibTest {
     }
 
     @Test
+    fun authorsEncodeDecode() {
+        val list = listOf(
+            SamlibAuthor(
+                "Панкеева Оксана", "https://samlib.ru/p/pankeewa_o_p/",
+                known = setOf("https://samlib.ru/p/pankeewa_o_p/a.shtml"),
+                fresh = setOf("https://samlib.ru/p/pankeewa_o_p/b.shtml")
+            )
+        )
+        assertEquals(list, SamlibAuthors.decode(SamlibAuthors.encode(list)))
+        assertEquals(emptyList<SamlibAuthor>(), SamlibAuthors.decode(""))
+    }
+
+    @Test
     fun urlValidation() {
         assertTrue(Samlib.isSamlibUrl("https://samlib.ru/p/pankeewa_o_p/"))
         assertTrue(!Samlib.isSamlibUrl("https://evil.example/samlib.ru/"))

@@ -73,6 +73,65 @@ fun SamlibScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<SamlibWork?>(null) }
     var downloading by remember { mutableStateOf(false) }
+    var authors by remember {
+        mutableStateOf(SamlibAuthors.load(context))
+    }
+    var checking by remember { mutableStateOf(false) }
+
+    fun saveAuthors(list: List<SamlibAuthor>) {
+        authors = list
+        SamlibAuthors.save(context, list)
+    }
+    fun addAuthor(name: String, url: String) {
+        if (authors.any { it.url == url }) return
+        saveAuthors(authors + SamlibAuthor(name, url))
+        // перша перевірка одразу: відомі твори без позначки «нове»
+        scope.launch {
+            try {
+                val list = withContext(Dispatchers.IO) {
+                    Samlib.fetchAuthorWorks(settings, url)
+                }
+                saveAuthors(authors.map {
+                    if (it.url == url) it.copy(
+                        known = list.map { w -> w.workUrl }.toSet()
+                    ) else it
+                })
+            } catch (e: Exception) {
+                // лишиться без відомих; перевірка оновлень добере
+            }
+        }
+    }
+    fun removeAuthor(url: String) =
+        saveAuthors(authors.filter { it.url != url })
+    fun checkUpdates() {
+        if (checking || authors.isEmpty()) return
+        checking = true
+        scope.launch {
+            var found = 0
+            val updated = authors.map { a ->
+                try {
+                    val list = withContext(Dispatchers.IO) {
+                        Samlib.fetchAuthorWorks(settings, a.url)
+                    }
+                    val urls = list.map { it.workUrl }.toSet()
+                    val fresh = if (a.known.isEmpty()) emptySet()
+                        else urls - a.known
+                    found += fresh.size
+                    a.copy(known = urls, fresh = a.fresh + fresh)
+                } catch (e: Exception) {
+                    a
+                }
+            }
+            saveAuthors(updated)
+            checking = false
+            Toast.makeText(
+                context,
+                if (found > 0) "${s.samlibCheckUpdates}: +$found"
+                else s.samlibCheckUpdates + ": 0",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
 
     fun push(p: SamlibPage) { stack = stack + p }
     fun pop() {
@@ -137,6 +196,43 @@ fun SamlibScreen(
         Box(Modifier.fillMaxSize().padding(padding)) {
             when (page) {
                 is SamlibPage.Home -> LazyColumn(Modifier.fillMaxSize()) {
+                    item {
+                        Text(
+                            s.samlibMyAuthors,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(16.dp, 16.dp, 16.dp, 4.dp)
+                        )
+                    }
+                    if (authors.isEmpty()) {
+                        item {
+                            Text(
+                                s.samlibNoAuthors,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+                        }
+                    }
+                    items(authors) { a ->
+                        SectionRow(
+                            if (a.fresh.isEmpty()) a.name
+                            else "${a.name}  (+${a.fresh.size})"
+                        ) { push(SamlibPage.Author(a.url, a.name)) }
+                    }
+                    if (authors.isNotEmpty()) {
+                        item {
+                            Button(
+                                onClick = { checkUpdates() },
+                                enabled = !checking,
+                                modifier = Modifier.padding(16.dp)
+                            ) {
+                                Text(
+                                    if (checking) "…"
+                                    else s.samlibCheckUpdates
+                                )
+                            }
+                        }
+                    }
                     item { SectionRow(s.samlibNew) {
                         push(SamlibPage.Works(s.samlibNew, Samlib.NEW_URL, true))
                     } }
@@ -190,7 +286,14 @@ fun SamlibScreen(
                     } else {
                         LazyColumn(Modifier.fillMaxSize()) {
                             items(works) { w ->
-                                WorkRow(w) { selected = w }
+                                val isFresh = authors.any {
+                                    w.workUrl in it.fresh
+                                }
+                                WorkRow(
+                                    if (isFresh)
+                                        w.copy(title = "● " + w.title)
+                                    else w
+                                ) { selected = w }
                                 HorizontalDivider()
                             }
                         }
@@ -259,6 +362,19 @@ fun SamlibScreen(
                             selected = null
                             push(SamlibPage.Author(w.authorUrl, w.author))
                         }) { Text(s.samlibAuthor) }
+                    }
+                    if (w.authorUrl.isNotBlank()) {
+                        val inLibrary = authors.any { it.url == w.authorUrl }
+                        TextButton(onClick = {
+                            if (inLibrary) removeAuthor(w.authorUrl)
+                            else addAuthor(w.author, w.authorUrl)
+                            selected = null
+                        }) {
+                            Text(
+                                if (inLibrary) s.samlibRemoveAuthor
+                                else s.samlibAddAuthor
+                            )
+                        }
                     }
                     TextButton(onClick = {
                         selected = null
