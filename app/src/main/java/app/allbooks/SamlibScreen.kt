@@ -96,12 +96,17 @@ fun SamlibScreen(
                     is SamlibPage.Works ->
                         if (page.table) Samlib.parseTableWorks(html, url)
                         else Samlib.parseDlWorks(html, url)
-                    is SamlibPage.Author -> Samlib.parseDlWorks(
-                        html, url,
-                        fallbackAuthor = Samlib.parseAuthorName(html)
-                            .ifBlank { page.name },
-                        fallbackAuthorUrl = url
-                    )
+                    is SamlibPage.Author ->
+                        Samlib.fetchAuthorWorks(settings, url)
+                            .ifEmpty {
+                                Samlib.parseDlWorks(
+                                    html, url,
+                                    fallbackAuthor =
+                                        Samlib.parseAuthorName(html)
+                                            .ifBlank { page.name },
+                                    fallbackAuthorUrl = url
+                                )
+                            }
                     else -> emptyList()
                 }
             }

@@ -99,6 +99,32 @@ class SamlibTest {
     }
 
     @Test
+    fun razdelApiLines() {
+        val text = "p/pankeewa_o_p/xun121|Панкеева Оксана Петровна|" +
+            "Часть 12 том 1|Глава|154|07/04/2012|7.52|51|Анотація.|1333791240|"
+        val works = Samlib.parseRazdel(text)
+        assertEquals(1, works.size)
+        assertEquals("Часть 12 том 1", works[0].title)
+        assertEquals(
+            "https://samlib.ru/p/pankeewa_o_p/xun121.shtml",
+            works[0].workUrl
+        )
+        assertEquals("https://samlib.ru/p/pankeewa_o_p/", works[0].authorUrl)
+        assertTrue(works[0].info.contains("154k"))
+        assertEquals("Анотація.", works[0].annotation)
+    }
+
+    @Test
+    fun areaderBookText() {
+        val para = "Текст твору. ".repeat(10)
+        val raw = "Автор|Назва|Жанр|10k|01/01/2020|7.0|5|123\n" +
+            "<div align=justify><br>&emsp; $para"
+        val text = Samlib.parseWorkText(raw, "Назва", "Автор")!!
+        assertTrue(text.contains("Текст твору."))
+        assertTrue(!text.contains("Жанр|"))
+    }
+
+    @Test
     fun urlValidation() {
         assertTrue(Samlib.isSamlibUrl("https://samlib.ru/p/pankeewa_o_p/"))
         assertTrue(!Samlib.isSamlibUrl("https://evil.example/samlib.ru/"))
