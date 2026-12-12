@@ -203,8 +203,14 @@ object Samlib {
     fun parseWorkText(html: String, title: String, author: String): String? {
         val a = html.indexOf("<!--Section Begins-->")
         val b = html.indexOf("<!--Section Ends-->")
-        if (a < 0 || b <= a) return null
-        var body = html.substring(a, b)
+        var body = if (a >= 0 && b > a) {
+            html.substring(a, b)
+        } else {
+            // areader: перший рядок — метадані через |, далі текст
+            val nl = html.indexOf('\n')
+            if (nl < 0 || !html.substring(0, nl).contains('|')) return null
+            html.substring(nl + 1)
+        }
         body = body.replace(Regex("(?is)<script.*?</script>"), "")
         body = body.replace(Regex("(?i)<br\\s*/?>"), "\n")
         body = body.replace(Regex("(?is)</?(div|center|font|span)[^>]*>"), "")
@@ -231,6 +237,42 @@ object Samlib {
         }
     }
 
+    /**
+     * API areader (його використовує SamLib Reader): структуровані дані
+     * замість парсингу HTML. q=razdel — твори автора рядками
+     * path|автор|назва|жанр|розмірКБ|дата|рейтинг|голоси|анотація|ts|.
+     */
+    fun authorPath(authorUrl: String): String =
+        authorUrl.removePrefix("$BASE/").trim('/')
+
+    fun parseRazdel(text: String): List<SamlibWork> =
+        text.lineSequence().mapNotNull { line ->
+            val f = line.split('|')
+            if (f.size < 9 || f[0].isBlank()) return@mapNotNull null
+            val path = f[0].trim()
+            SamlibWork(
+                title = f[2].trim(),
+                author = f[1].trim(),
+                authorUrl = "$BASE/" + path.substringBeforeLast('/') + "/",
+                workUrl = "$BASE/$path.shtml",
+                info = listOf(
+                    f[4].trim().takeIf { it.isNotBlank() }?.plus("k"),
+                    f[3].trim().takeIf { it.isNotBlank() },
+                    f[5].trim().takeIf { it.isNotBlank() },
+                    f[6].trim().takeIf { it.isNotBlank() }
+                        ?.let { "Оценка: $it" }
+                ).filterNotNull().joinToString(" · "),
+                annotation = f[8].trim()
+            )
+        }.toList()
+
+    fun fetchAuthorWorks(settings: NetSettings, authorUrl: String):
+        List<SamlibWork> {
+        val url = "$BASE/cgi-bin/areader?q=razdel&order=date&object=" +
+            authorPath(authorUrl)
+        return parseRazdel(fetchHtml(settings, url))
+    }
+
     /** Файл твору в кеші застосунку: стабільне ім'я за URL. */
     fun workFile(context: Context, work: SamlibWork): File {
         val dir = File(context.filesDir, "samlib").apply { mkdirs() }
@@ -251,8 +293,12 @@ object Samlib {
         work: SamlibWork
     ): File {
         val file = workFile(context, work)
-        val html = fetchHtml(settings, work.workUrl)
-        val text = parseWorkText(html, work.title, work.author)
+        val objectPath = work.workUrl.removePrefix("$BASE/")
+            .removeSuffix(".shtml")
+        val raw = fetchHtml(
+            settings, "$BASE/cgi-bin/areader?q=book&object=$objectPath"
+        )
+        val text = parseWorkText(raw, work.title, work.author)
             ?: throw java.io.IOException("no text section")
         file.writeText(text, Charsets.UTF_8)
         AppLog.d("SamLib work saved: ${file.name} (${file.length()} bytes)")
