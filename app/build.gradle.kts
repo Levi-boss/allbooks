@@ -27,7 +27,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "app.allbooks"
+        applicationId = "app.allbooks.samlib"
         minSdk = 24
         targetSdk = 35
         versionCode = 415
@@ -35,7 +35,7 @@ android {
         require(versionCode == versionCodeOf(versionName!!)) {
             "versionCode ($versionCode) must match versionCodeOf($versionName)"
         }
-        manifestPlaceholders["appLabel"] = "BookMriya"
+        manifestPlaceholders["appLabel"] = "BookMriya SamLib"
     }
 
     // F-Droid cannot inspect AGP's encrypted dependency metadata.
@@ -65,7 +65,7 @@ android {
         // конфліктує з ним («пакет конфліктує з наявним»).
         debug {
             applicationIdSuffix = ".debug"
-            manifestPlaceholders["appLabel"] = "BookMriya debug"
+            manifestPlaceholders["appLabel"] = "BookMriya SamLib debug"
         }
         release {
             // Релізний ключ (shared, з секретів CI): той самий, що
