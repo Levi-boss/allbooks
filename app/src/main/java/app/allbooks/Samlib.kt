@@ -156,14 +156,22 @@ object Samlib {
         val seen = mutableSetOf<String>()
         val rowRe = Regex(
             """(?is)<a\s+href="?(/[a-z]/[a-z0-9_\-]+/[a-z0-9_\-]+\.shtml)"?[^>]*>(.*?)</a>""" +
-                """(.*?)<a\s+href="?(/[a-z]/[a-z0-9_\-]+/(?:indexdate|indexvote)\.shtml)"?[^>]*>(.*?)</a>"""
+                """(.*?)<a\s+href="?(/[a-z]/[a-z0-9_\-]+/(?:indexdate|indexvote)\.shtml)"?[^>]*>(.*?)</a>(.*?)</tr>"""
         )
         for (m in rowRe.findAll(html)) {
             val workUrl = abs(m.groupValues[1], baseUrl)
             if (workUrl.contains("/about.shtml")) continue
             if (!seen.add(workUrl)) continue
-            val info = Regex("""(?is)<small>(.*?)</small>""")
+            val small = Regex("""(?is)<small>(.*?)</small>""")
                 .find(m.groupValues[3])?.let { clean(it.groupValues[1]) } ?: ""
+            // Хвостові комірки рядка: час у новинках, оцінка/голоси в Top40
+            val tail = Regex("""(?is)<td[^>]*>(.*?)</td>""")
+                .findAll(m.groupValues[6])
+                .map { clean(it.groupValues[1]) }
+                .filter { it.isNotBlank() }
+                .joinToString(" · ")
+            val info = listOf(small, tail)
+                .filter { it.isNotBlank() }.joinToString(" · ")
             out += SamlibWork(
                 title = clean(m.groupValues[2]).trim('"'),
                 author = clean(m.groupValues[5]),

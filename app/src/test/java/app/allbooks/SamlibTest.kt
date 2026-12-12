@@ -64,6 +64,19 @@ class SamlibTest {
         assertEquals("Владелец заводов", works[0].title)
         assertEquals("Кулаков А.И.", works[0].author)
         assertEquals("https://samlib.ru/k/kulakow_a_i/", works[0].authorUrl)
+        assertTrue(works[0].info.contains("7.3"))
+        assertTrue(works[0].info.contains("550"))
+    }
+
+    @Test
+    fun tableListNewHasTime() {
+        val html = "<tr><td width=400> <a href=\"/i/ilxja_gruzdow/ilxja-34.shtml\">" +
+            "\"Проделки софизма\"</a> &nbsp; <small><b>0k</b> &nbsp; Поэзия</small></td>" +
+            "<td width=150><a href=\"/i/ilxja_gruzdow/indexdate.shtml\">Груздов И.</a></td></td>" +
+            "<td width=50>17:43</td></tr>"
+        val works = Samlib.parseTableWorks(html, Samlib.NEW_URL)
+        assertEquals(1, works.size)
+        assertTrue(works[0].info.contains("17:43"))
     }
 
     @Test
