@@ -48,14 +48,64 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 
-/** Адреса фавіконки каталогу (для логотипа в картці); null — показати монограму. */
-private fun faviconUrl(c: Catalog): String? {
-    val first = c.urls.firstOrNull() ?: return null
+/** Кандидати на картинку каталогу на його сайті, від кращої якості:
+ *  apple-touch-icon (180 px), далі дрібніші фавіконки. Якщо жодної
+ *  нема — лишається згенерована монограма. */
+private fun iconUrls(c: Catalog): List<String> {
+    val first = c.urls.firstOrNull() ?: return emptyList()
     return try {
         val u = java.net.URL(first)
-        "${u.protocol}://${u.host}/favicon.ico"
+        val base = "${u.protocol}://${u.host}"
+        listOf(
+            "$base/apple-touch-icon.png",
+            "$base/images/favicons/apple-touch-icon.png",
+            "$base/apple-touch-icon-precomposed.png",
+            "$base/favicon-32x32.png",
+            "$base/favicon.ico"
+        )
     } catch (e: Exception) {
-        null
+        emptyList()
+    }
+}
+
+// Кольори згенерованих монограм: у кожного каталогу свій, за хешем назви.
+private val MONOGRAM_COLORS = listOf(
+    0xFF5B7C99, 0xFF7A6C9B, 0xFF4E7A5A, 0xFF9B6B4E,
+    0xFF8A5A6B, 0xFF4E6E7A, 0xFF6B7A4E, 0xFF7A5A4E
+)
+
+/** Картинка каталогу: спершу підтягує логотип із сайту каталогу
+ *  (перший кандидат, що завантажився), під ним — монограма з кольором
+ *  за назвою, тож картинка є завжди. */
+@Composable
+fun CatalogIcon(c: Catalog, size: androidx.compose.ui.unit.Dp) {
+    val urls = remember(c.name, c.urls) { iconUrls(c) }
+    var attempt by remember(c.name, c.urls) { mutableStateOf(0) }
+    val bg = androidx.compose.ui.graphics.Color(
+        MONOGRAM_COLORS[Math.floorMod(c.name.hashCode(), MONOGRAM_COLORS.size)]
+    )
+    Box(
+        Modifier
+            .size(size)
+            .clip(RoundedCornerShape(12.dp))
+            .background(bg),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            c.name.take(1).uppercase(),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = androidx.compose.ui.graphics.Color.White
+        )
+        if (attempt < urls.size) {
+            AsyncImage(
+                model = urls[attempt],
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+                onError = { attempt++ }
+            )
+        }
     }
 }
 
@@ -155,26 +205,7 @@ fun CatalogTile(
                     .padding(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Box(
-                    Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        c.name.take(1).uppercase(),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                    AsyncImage(
-                        model = faviconUrl(c),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
+                CatalogIcon(c, 48.dp)
                 Spacer(Modifier.height(6.dp))
                 Text(
                     c.name + if (c.user.isNotBlank()) " 🔒" else "",
@@ -244,26 +275,7 @@ fun CatalogRow(
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    c.name.take(1).uppercase(),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-                AsyncImage(
-                    model = faviconUrl(c),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
+            CatalogIcon(c, 56.dp)
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
