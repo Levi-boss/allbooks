@@ -1,0 +1,253 @@
+package app.allbooks
+
+import android.content.Context
+import app.allbooks.net.Net
+import app.allbooks.net.NetSettings
+import java.io.File
+import java.nio.charset.Charset
+import okhttp3.Request
+
+/**
+ * SamLib («Журнал Самиздат», samlib.ru) — HTML-адаптер, не OPDS.
+ * Експеримент у гілці experiment/samlib; ТЗ і дослідження — docs/samlib/.
+ *
+ * Сайт у windows-1251. Текст твору — між маркерами Section Begins/Ends,
+ * абзаци починаються з <br>&emsp;. Списки творів: жанри/автор — блоки
+ * <DL>, новинки/рейтинги — табличні рядки.
+ */
+data class SamlibWork(
+    val title: String,
+    val author: String,
+    val workUrl: String,
+    val authorUrl: String,
+    val info: String = "",
+    val annotation: String = ""
+)
+
+object Samlib {
+    const val BASE = "https://samlib.ru"
+
+    // Жанри з головної сторінки (N у /janr/index_janr_N-1.shtml).
+    val GENRES: List<Pair<Int, String>> = listOf(
+        1 to "Фантастика", 24 to "Фэнтези", 2 to "Детектив",
+        25 to "Приключения", 12 to "Любовный роман", 22 to "Киберпанк",
+        35 to "Фанфик", 5 to "Проза", 4 to "Поэзия", 30 to "Хоррор",
+        17 to "Мистика", 8 to "Юмор", 16 to "Сказки", 29 to "Детская",
+        26 to "История", 19 to "Мемуары", 13 to "Религия",
+        14 to "Эзотерика", 15 to "Философия", 11 to "Публицистика",
+        28 to "Политика", 9 to "Критика", 23 to "Литобзор",
+        6 to "Драматургия", 27 to "Байки", 10 to "Переводы",
+        36 to "AI-Generated"
+    )
+
+    fun genreUrl(n: Int, page: Int = 1) = "$BASE/janr/index_janr_$n-$page.shtml"
+    const val NEW_URL = "$BASE/long.shtml"
+    const val TOP_URL = "$BASE/rating/top40/"
+    const val SEARCH_URL = "$BASE/cgi-bin/seek"
+
+    private val CP1251: Charset = Charset.forName("windows-1251")
+    private const val MAX_PAGE_BYTES = 8 * 1024 * 1024
+
+    /** Завантажує сторінку SamLib наявним клієнтом (проксі/DoH без змін). */
+    fun fetchHtml(settings: NetSettings, url: String): String {
+        require(isSamlibUrl(url)) { "not samlib: $url" }
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", "BookMriya/2.0 (Android)")
+            .build()
+        Net.buildClient(settings).newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw java.io.IOException("HTTP ${resp.code}")
+            val input = resp.body?.byteStream()
+                ?: throw java.io.IOException("empty body")
+            val buf = java.io.ByteArrayOutputStream()
+            val chunk = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(chunk)
+                if (n < 0) break
+                buf.write(chunk, 0, n)
+                if (buf.size() > MAX_PAGE_BYTES) break
+            }
+            val bytes = buf.toByteArray()
+            if (bytes.size > MAX_PAGE_BYTES) {
+                throw java.io.IOException("page too large")
+            }
+            AppLog.d("GET $url -> ${resp.code}")
+            return String(bytes, CP1251)
+        }
+    }
+
+    fun isSamlibUrl(url: String): Boolean = try {
+        val u = java.net.URL(url)
+        (u.protocol == "https" || u.protocol == "http") &&
+            (u.host == "samlib.ru" || u.host.endsWith(".samlib.ru"))
+    } catch (e: Exception) {
+        false
+    }
+
+    private fun abs(href: String, baseUrl: String): String = try {
+        java.net.URL(java.net.URL(baseUrl), href).toString()
+    } catch (e: Exception) {
+        href
+    }
+
+    private fun clean(html: String): String = html
+        .replace(Regex("<[^>]+>"), "")
+        .replace("&nbsp;", " ")
+        .replace("&quot;", "\"")
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+
+    /**
+     * Списки <DL>: жанри (автор + твір) і сторінка автора (лише твір,
+     * автор відомий з контексту — передається параметрами).
+     */
+    fun parseDlWorks(
+        html: String,
+        baseUrl: String,
+        fallbackAuthor: String = "",
+        fallbackAuthorUrl: String = ""
+    ): List<SamlibWork> {
+        val out = mutableListOf<SamlibWork>()
+        val seen = mutableSetOf<String>()
+        for (block in html.split(Regex("(?i)<DL>")).drop(1)) {
+            val end = block.indexOf("</DL>", ignoreCase = true)
+            val b = if (end >= 0) block.substring(0, end) else block
+            // Твір: посилання на .shtml з <b>назвою</b>
+            val work = Regex(
+                """(?is)<a\s+href="?([^"\s>]+\.shtml)"?[^>]*>\s*<b>(.*?)</b>"""
+            ).find(b) ?: continue
+            val workHref = work.groupValues[1]
+            if (workHref.contains("index") || workHref.contains("about") ||
+                workHref.contains("stat")
+            ) continue
+            val workUrl = abs(workHref, baseUrl)
+            if (!seen.add(workUrl)) continue
+            // Автор: посилання /<літера>/<автор>[/] перед твором
+            val authorMatch = Regex(
+                """(?is)<a\s+href="?(/[a-z]/[a-z0-9_\-]+)/?"[^>]*>(.*?)</a>"""
+            ).find(b.substring(0, work.range.first))
+            val author = authorMatch?.let { clean(it.groupValues[2]) }
+                ?: fallbackAuthor
+            val authorUrl = authorMatch?.let { abs(it.groupValues[1] + "/", baseUrl) }
+                ?: fallbackAuthorUrl
+            val info = Regex("""(?is)<small>(.*?)</small>""").find(b)
+                ?.let { clean(it.groupValues[1].replace(Regex("(?is)<a.*?</a>"), "")) }
+                ?: ""
+            val annotation = Regex("""(?is)<DD>(.*)""").find(b)
+                ?.let { clean(it.groupValues[1]) } ?: ""
+            out += SamlibWork(
+                title = clean(work.groupValues[2]),
+                author = author,
+                workUrl = workUrl,
+                authorUrl = authorUrl,
+                info = info,
+                annotation = annotation
+            )
+        }
+        return out
+    }
+
+    /** Табличні списки: новинки (/long.shtml) і рейтинги (/rating/top40/). */
+    fun parseTableWorks(html: String, baseUrl: String): List<SamlibWork> {
+        val out = mutableListOf<SamlibWork>()
+        val seen = mutableSetOf<String>()
+        val rowRe = Regex(
+            """(?is)<a\s+href="?(/[a-z]/[a-z0-9_\-]+/[a-z0-9_\-]+\.shtml)"?[^>]*>(.*?)</a>""" +
+                """(.*?)<a\s+href="?(/[a-z]/[a-z0-9_\-]+/(?:indexdate|indexvote)\.shtml)"?[^>]*>(.*?)</a>"""
+        )
+        for (m in rowRe.findAll(html)) {
+            val workUrl = abs(m.groupValues[1], baseUrl)
+            if (workUrl.contains("/about.shtml")) continue
+            if (!seen.add(workUrl)) continue
+            val info = Regex("""(?is)<small>(.*?)</small>""")
+                .find(m.groupValues[3])?.let { clean(it.groupValues[1]) } ?: ""
+            out += SamlibWork(
+                title = clean(m.groupValues[2]).trim('"'),
+                author = clean(m.groupValues[5]),
+                workUrl = workUrl,
+                authorUrl = abs(
+                    m.groupValues[4].substringBeforeLast('/') + "/", baseUrl
+                ),
+                info = info
+            )
+        }
+        return out
+    }
+
+    /** Автор зі сторінки автора: <title>Самиздат/Ім'я. ...</title> */
+    fun parseAuthorName(html: String): String {
+        val title = Regex("""(?is)<title>(.*?)</title>""").find(html)
+            ?.groupValues?.get(1) ?: return ""
+        return clean(title)
+            .removePrefix("Самиздат/")
+            .substringBefore(". ")
+            .trim()
+    }
+
+    /**
+     * Текст твору: між Section Begins/Ends; абзаци — рядки після <br>,
+     * &emsp; на початку прибирається. Повертає звичайний текст (UTF-8
+     * файл для читалки), заголовок і автора — першими рядками.
+     */
+    fun parseWorkText(html: String, title: String, author: String): String? {
+        val a = html.indexOf("<!--Section Begins-->")
+        val b = html.indexOf("<!--Section Ends-->")
+        if (a < 0 || b <= a) return null
+        var body = html.substring(a, b)
+        body = body.replace(Regex("(?is)<script.*?</script>"), "")
+        body = body.replace(Regex("(?i)<br\\s*/?>"), "\n")
+        body = body.replace(Regex("(?is)</?(div|center|font|span)[^>]*>"), "")
+        body = body.replace(Regex("(?i)</?i>"), "")
+        body = body.replace(Regex("(?i)</?b>"), "")
+        body = body.replace(Regex("<[^>]+>"), "")
+        body = body
+            .replace("&emsp;", "")
+            .replace("&nbsp;", " ")
+            .replace("&quot;", "\"")
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&mdash;", "—")
+            .replace("&ndash;", "–")
+            .replace("&hellip;", "…")
+        val lines = body.lines().map { it.trim() }
+        val text = lines.joinToString("\n").replace(Regex("\n{3,}"), "\n\n").trim()
+        if (text.length < 100) return null
+        return buildString {
+            if (author.isNotBlank()) append(author).append("\n\n")
+            if (title.isNotBlank()) append(title).append("\n\n")
+            append(text)
+        }
+    }
+
+    /** Файл твору в кеші застосунку: стабільне ім'я за URL. */
+    fun workFile(context: Context, work: SamlibWork): File {
+        val dir = File(context.filesDir, "samlib").apply { mkdirs() }
+        val name = work.workUrl
+            .removePrefix("$BASE/")
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .removeSuffix(".shtml") + ".txt"
+        return File(dir, name)
+    }
+
+    /**
+     * Завантажує твір і зберігає TXT для наявної читалки.
+     * Повертає файл; кидає IOException при збої/відсутності тексту.
+     */
+    fun downloadWork(
+        context: Context,
+        settings: NetSettings,
+        work: SamlibWork
+    ): File {
+        val file = workFile(context, work)
+        val html = fetchHtml(settings, work.workUrl)
+        val text = parseWorkText(html, work.title, work.author)
+            ?: throw java.io.IOException("no text section")
+        file.writeText(text, Charsets.UTF_8)
+        AppLog.d("SamLib work saved: ${file.name} (${file.length()} bytes)")
+        return file
+    }
+}

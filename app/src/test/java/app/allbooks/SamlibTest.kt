@@ -1,0 +1,107 @@
+package app.allbooks
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Парсер SamLib на фрагментах реальної розмітки (етап 0, docs/samlib). */
+class SamlibTest {
+
+    @Test
+    fun genreDlList() {
+        val html = """
+            <DL><DT><li><a href=/b/glawa2><font color=#555555>Белоус Олег</font></a>:
+            <a href=/b/glawa2/neobizhajtefizikow.shtml><b>Не будите Зверя!</b></a>&nbsp;
+            <small><b>373k</b> &nbsp; Оценка:<b>10.00*6</b> &nbsp; Повесть
+            <A HREF=/comment/b/glawa2/neobizhajtefizikow>Комментарии</A> </small><br>
+            <DD><font color=#555555><i>Конец XXI века.</i></font></DL>
+        """.trimIndent()
+        val works = Samlib.parseDlWorks(html, Samlib.genreUrl(1))
+        assertEquals(1, works.size)
+        assertEquals("Не будите Зверя!", works[0].title)
+        assertEquals("Белоус Олег", works[0].author)
+        assertEquals(
+            "https://samlib.ru/b/glawa2/neobizhajtefizikow.shtml",
+            works[0].workUrl
+        )
+        assertEquals("https://samlib.ru/b/glawa2/", works[0].authorUrl)
+        assertTrue(works[0].info.contains("373k"))
+        assertEquals("Конец XXI века.", works[0].annotation)
+    }
+
+    @Test
+    fun authorDlListUsesFallbackAuthor() {
+        val html = """
+            <DL><DT><li><A HREF=xun12zip.shtml><b>Часть 1. Пересекая границы</b></A>
+            &nbsp; <b>805k</b> &nbsp; <small>Оценка:<b>5.79*516</b> &nbsp; Фэнтези
+            <A HREF="/comment/p/pankeewa_o_p/xun12zip">Комментарии: 227</A> </small><br>
+            <DD><font color="#555555">Исправленный вариант.</font></DL>
+        """.trimIndent()
+        val works = Samlib.parseDlWorks(
+            html, "https://samlib.ru/p/pankeewa_o_p/",
+            fallbackAuthor = "Панкеева Оксана Петровна",
+            fallbackAuthorUrl = "https://samlib.ru/p/pankeewa_o_p/"
+        )
+        assertEquals(1, works.size)
+        assertEquals("Панкеева Оксана Петровна", works[0].author)
+        assertEquals(
+            "https://samlib.ru/p/pankeewa_o_p/xun12zip.shtml",
+            works[0].workUrl
+        )
+    }
+
+    @Test
+    fun tableListTopAndNew() {
+        val html = """
+            <td>1</td><td><a href="/k/kulakow_a_i/wladelec.shtml">Владелец заводов</a>
+            &nbsp; <small><b>536k</b> &nbsp; Фантастика</small></td>
+            <td><a href="/k/kulakow_a_i/indexvote.shtml">Кулаков А.И.</a></td>
+            <td>7.3</td><td>550</td></tr>
+        """.trimIndent()
+        val works = Samlib.parseTableWorks(html, Samlib.TOP_URL)
+        assertEquals(1, works.size)
+        assertEquals("Владелец заводов", works[0].title)
+        assertEquals("Кулаков А.И.", works[0].author)
+        assertEquals("https://samlib.ru/k/kulakow_a_i/", works[0].authorUrl)
+    }
+
+    @Test
+    fun workTextBetweenMarkers() {
+        val para = "Бывает с людьми всякое. ".repeat(10)
+        val html = """
+            <html><body>меню
+            <!--Section Begins-->
+            <div align=justify>
+            <br>&emsp; ЧАСТЬ 1
+            <br>&emsp; $para
+            <br>&emsp; Второй абзац с <i>курсивом</i>.
+            <!--Section Ends-->
+            <div>комментарии</div></body></html>
+        """.trimIndent()
+        val text = Samlib.parseWorkText(html, "Название", "Автор")!!
+        assertTrue(text.startsWith("Автор\n\nНазвание\n\n"))
+        assertTrue(text.contains("ЧАСТЬ 1"))
+        assertTrue(text.contains("Второй абзац с курсивом."))
+        assertTrue(!text.contains("комментарии"))
+        assertTrue(!text.contains("&emsp;"))
+    }
+
+    @Test
+    fun workTextMissingMarkersIsNull() {
+        assertNull(Samlib.parseWorkText("<html>нет текста</html>", "T", "A"))
+    }
+
+    @Test
+    fun authorNameFromTitle() {
+        val html = "<title>Самиздат/Панкеева Оксана Петровна. Ксю</title>"
+        assertEquals("Панкеева Оксана Петровна", Samlib.parseAuthorName(html))
+    }
+
+    @Test
+    fun urlValidation() {
+        assertTrue(Samlib.isSamlibUrl("https://samlib.ru/p/pankeewa_o_p/"))
+        assertTrue(!Samlib.isSamlibUrl("https://evil.example/samlib.ru/"))
+        assertTrue(!Samlib.isSamlibUrl("javascript:alert(1)"))
+    }
+}

@@ -220,6 +220,7 @@ fun CatalogScreen() {
     }
     var showSubscriptions by remember { mutableStateOf(false) }
     var showFavourites by remember { mutableStateOf(false) }
+    var showSamlib by remember { mutableStateOf(false) }
     var editingCatalog by remember { mutableStateOf<Catalog?>(null) }
     var showMenu by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
@@ -364,6 +365,15 @@ fun CatalogScreen() {
                     Toast.makeText(context, s.savePasswordFailed, Toast.LENGTH_SHORT).show()
                 }
             }
+        )
+        return
+    }
+    if (showSamlib) {
+        SamlibScreen(
+            s = s,
+            settings = settings,
+            onBack = { showSamlib = false },
+            onRead = { readingBook = it }
         )
         return
     }
@@ -887,7 +897,8 @@ fun CatalogScreen() {
                                     Toast.makeText(context, s.savePasswordFailed, Toast.LENGTH_SHORT).show()
                                 }
                             },
-                            onEdit = { c -> editingCatalog = c }
+                            onEdit = { c -> editingCatalog = c },
+                            onSamlib = { showSamlib = true }
                         )
                     }
                 }

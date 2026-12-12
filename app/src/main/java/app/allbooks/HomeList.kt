@@ -116,7 +116,8 @@ fun HomeList(
     custom: List<Catalog>,
     onOpen: (Catalog) -> Unit,
     onDelete: (Catalog) -> Unit,
-    onEdit: (Catalog) -> Unit
+    onEdit: (Catalog) -> Unit,
+    onSamlib: () -> Unit = {}
 ) {
     if (custom.isEmpty()) {
         LazyColumn(
@@ -125,6 +126,7 @@ fun HomeList(
         ) {
             item { HomeHeader() }
             items(CATALOGS) { c -> CatalogRow(s, c, lang, onOpen, null, null) }
+            item { SamlibRow(s, onSamlib) }
         }
     } else {
         // Додано власний каталог — головна переходить у сітку малих
@@ -140,6 +142,7 @@ fun HomeList(
             gridItems(CATALOGS) { c ->
                 CatalogTile(s, c, onOpen, null, null)
             }
+            item { SamlibTile(s, onSamlib) }
             item(span = { GridItemSpan(4) }) {
                 Text(
                     s.myCatalogs,
@@ -314,4 +317,53 @@ fun CatalogRow(
             )
         }
     }
+}
+
+/** Рядок джерела SamLib у списку головної (експеримент). */
+@Composable
+private fun SamlibRow(s: AppStrings, onSamlib: () -> Unit) {
+    Card(
+        onClick = onSamlib,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
+        )
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CatalogIcon(
+                Catalog("SamLib", "", listOf("https://samlib.ru/")),
+                56.dp
+            )
+            Spacer(Modifier.width(16.dp))
+            Text(
+                s.samlibTitle,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                "›",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+/** Плитка джерела SamLib у сітці головної (експеримент). */
+@Composable
+private fun SamlibTile(s: AppStrings, onSamlib: () -> Unit) {
+    CatalogTile(
+        s,
+        Catalog(s.samlibTitle, "", listOf("https://samlib.ru/")),
+        { onSamlib() },
+        null,
+        null
+    )
 }
