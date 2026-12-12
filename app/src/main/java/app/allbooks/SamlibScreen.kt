@@ -450,13 +450,31 @@ private fun SamlibWebView(url: String) {
             WebView(ctx).apply {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
-                // Сайт без мобільної верстки: масштабуємо під ширину
-                settings.useWideViewPort = true
-                settings.loadWithOverviewMode = true
+                // Сайт без мобільної верстки: великий шрифт і перенос
+                // рядків через CSS (як мобільний вигляд браузера)
+                settings.useWideViewPort = false
+                settings.loadWithOverviewMode = false
                 settings.builtInZoomControls = true
                 settings.displayZoomControls = false
-                settings.textZoom = 100
+                settings.textZoom = 115
                 webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView, url: String) {
+                        view.evaluateJavascript(
+                            "(function(){" +
+                            "var m=document.createElement('meta');" +
+                            "m.name='viewport';" +
+                            "m.content='width=device-width,initial-scale=1';" +
+                            "document.head.appendChild(m);" +
+                            "var st=document.createElement('style');" +
+                            "st.innerHTML='body{font-size:19px!important;" +
+                            "line-height:1.45!important;margin:8px!important}" +
+                            "*{max-width:100%!important;box-sizing:border-box}" +
+                            "table{width:auto!important}" +
+                            "input,select{font-size:19px!important}';" +
+                            "document.head.appendChild(st);})()",
+                            null
+                        )
+                    }
                     override fun shouldOverrideUrlLoading(
                         view: WebView,
                         request: android.webkit.WebResourceRequest
