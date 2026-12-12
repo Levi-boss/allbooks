@@ -64,7 +64,7 @@ fun FormatChip(format: String, downloaded: Boolean = false, onClick: () -> Unit)
     }
 }
 
-/** Сітка обкладинок (2 колонки): книги — великими картками, навігаційні
+/** Сітка обкладинок (3 колонки): книги — великими картками, навігаційні
  *  рядки і кнопка «Далі» — на всю ширину. */
 @Composable
 fun FeedGrid(
@@ -77,12 +77,12 @@ fun FeedGrid(
     onNext: (String) -> Unit
 ) {
     LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
+        columns = GridCells.Fixed(3),
         modifier = Modifier.fillMaxSize(),
         state = gridState,
-        contentPadding = PaddingValues(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         gridItems(
             feed.entries,
@@ -106,7 +106,7 @@ fun FeedGrid(
             }
         }
         feed.nextUrl?.let { next ->
-            item(span = { GridItemSpan(2) }) {
+            item(span = { GridItemSpan(3) }) {
                 TextButton(
                     onClick = { onNext(next) },
                     modifier = Modifier.padding(8.dp)
