@@ -194,24 +194,23 @@ object Samlib {
      * URL пошуку SamLib: cgi-bin/seek, як у SITracker — самого
      * FIND замало, потрібні PLACE=index&JANR=0&TYPE=0&PAGE=1
      * (перевірено живим запитом 14.12.2026: без них «не найдена
-     * информация» навіть для відомого автора). Запит — у KOI8-R:
-     * саме в ній живе cgi-bin/seek, windows-1251 дає 0 результатів
-     * (перевірено живим запитом 14.12.2026, «Панкеева» → 28 творів
-     * у KOI8-R і жодного у windows-1251). Відповідь теж KOI8-R,
-     * на відміну від статичних сторінок у windows-1251.
+     * информация» навіть для відомого автора). Запит і відповідь — windows-1251, як і статичні сторінки
+     * (перевірено живим запитом 14.12.2026: «литрпг» і «Панкеева»
+     * дають результати саме у windows-1251; KOI8-R дає порожню
+     * сторінку і кракозябри при декодуванні відповіді).
      */
     fun searchUrl(query: String): String =
         "$BASE/cgi-bin/seek?DIR=&FIND=" +
-            java.net.URLEncoder.encode(query.trim(), "KOI8-R") +
+            java.net.URLEncoder.encode(query.trim(), "windows-1251") +
             "&PLACE=index&JANR=0&TYPE=0&PAGE=1"
 
-    /** Пошук одним викликом: запит і відповідь — KOI8-R (див. вище). */
+    /** Пошук одним викликом: запит і відповідь — windows-1251. */
     fun fetchSearchResults(
         settings: NetSettings,
         query: String
     ): List<SamlibWork> {
         val url = searchUrl(query)
-        val html = fetchHtml(settings, url, Charset.forName("KOI8-R"))
+        val html = fetchHtml(settings, url)
         return parseSearchResults(html, url)
     }
 

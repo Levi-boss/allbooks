@@ -186,11 +186,11 @@ class SamlibTest {
     }
 
     @Test
-    fun searchUrlIsKoi8rWithFullParams() {
-        // «Панкеева» у KOI8-R; самого FIND замало — потрібні всі параметри
+    fun searchUrlIsCp1251WithFullParams() {
+        // «Панкеева» у windows-1251; самого FIND замало — потрібні всі параметри
         assertEquals(
             "https://samlib.ru/cgi-bin/seek?DIR=" +
-                "&FIND=%F0%C1%CE%CB%C5%C5%D7%C1" +
+                "&FIND=%CF%E0%ED%EA%E5%E5%E2%E0" +
                 "&PLACE=index&JANR=0&TYPE=0&PAGE=1",
             Samlib.searchUrl("Панкеева")
         )
