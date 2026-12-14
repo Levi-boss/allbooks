@@ -301,10 +301,19 @@ object Samlib {
         var body = if (a >= 0 && b > a) {
             html.substring(a, b)
         } else {
-            // areader: перший рядок — метадані через |, далі текст
-            val nl = html.indexOf('\n')
-            if (nl < 0 || !html.substring(0, nl).contains('|')) return null
-            html.substring(nl + 1)
+            // Частина творів без Section-маркерів: текст після
+            // коментаря «Собственно произведение» до підвалу сторінки
+            val start = html.indexOf("Собственно произведение")
+            if (start < 0) return null
+            var rest = html.substring(start)
+            val endMarks = listOf(
+                "</noindex>", "Как попасть в этoт список",
+                "<div align=center>"
+            )
+            val end = endMarks.map { rest.indexOf(it) }
+                .filter { it > 0 }.minOrNull()
+            if (end != null) rest = rest.substring(0, end)
+            rest
         }
         body = body.replace(Regex("(?is)<script.*?</script>"), "")
         body = body.replace(Regex("(?i)<br\\s*/?>"), "\n")

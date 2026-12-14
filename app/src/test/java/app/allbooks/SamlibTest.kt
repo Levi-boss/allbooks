@@ -128,13 +128,16 @@ class SamlibTest {
     }
 
     @Test
-    fun areaderBookText() {
-        val para = "Текст твору. ".repeat(10)
-        val raw = "Автор|Назва|Жанр|10k|01/01/2020|7.0|5|123\n" +
-            "<div align=justify><br>&emsp; $para"
-        val text = Samlib.parseWorkText(raw, "Назва", "Автор")!!
-        assertTrue(text.contains("Текст твору."))
-        assertTrue(!text.contains("Жанр|"))
+    fun workTextWithoutSectionMarkers() {
+        val para = "Текст твору без маркерів. ".repeat(10)
+        val html = "<html><body>шапка" +
+            "<!-- --------- Собственно произведение ------------- -->" +
+            "<br>&emsp; $para" +
+            "</font></b></noindex><div align=center>підвал</div></body></html>"
+        val text = Samlib.parseWorkText(html, "Назва", "Автор")!!
+        assertTrue(text.contains("Текст твору без маркерів."))
+        assertTrue(!text.contains("підвал"))
+        assertTrue(!text.contains("шапка"))
     }
 
     @Test
