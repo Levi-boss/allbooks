@@ -60,6 +60,9 @@ object Samlib {
             .header("User-Agent", "BookMriya/2.0 (Android)")
             .build()
         Net.buildClient(settings).newCall(req).execute().use { resp ->
+            if (!isSamlibUrl(resp.request.url.toString())) {
+                throw java.io.IOException("redirect off samlib")
+            }
             if (!resp.isSuccessful) throw java.io.IOException("HTTP ${resp.code}")
             val input = resp.body?.byteStream()
                 ?: throw java.io.IOException("empty body")
@@ -387,11 +390,18 @@ object Samlib {
         val file = workFile(context, work)
         val objectPath = work.workUrl.removePrefix("$BASE/")
             .removeSuffix(".shtml")
-        val raw = fetchHtml(
-            settings, "$BASE/cgi-bin/areader?q=book&object=$objectPath"
-        )
-        val text = parseWorkText(raw, work.title, work.author)
-            ?: throw java.io.IOException("no text section")
+        // areader дає той самий текст без обгортки сторінки; якщо він
+        // недоступний — звичайна сторінка між Section Begins/Ends
+        val text = try {
+            val raw = fetchHtml(
+                settings, "$BASE/cgi-bin/areader?q=book&object=$objectPath"
+            )
+            parseWorkText(raw, work.title, work.author)
+        } catch (e: Exception) {
+            null
+        } ?: parseWorkText(
+            fetchHtml(settings, work.workUrl), work.title, work.author
+        ) ?: throw java.io.IOException("no text section")
         file.writeText(text, Charsets.UTF_8)
         AppLog.d("SamLib work saved: ${file.name} (${file.length()} bytes)")
         return file

@@ -81,6 +81,7 @@ fun SamlibScreen(
         mutableStateOf(SamlibAuthors.load(context))
     }
     var checking by remember { mutableStateOf(false) }
+    var retryKey by remember { mutableStateOf(0) }
 
     fun saveAuthors(list: List<SamlibAuthor>) {
         authors = list
@@ -143,7 +144,7 @@ fun SamlibScreen(
     }
     BackHandler { pop() }
 
-    LaunchedEffect(page) {
+    LaunchedEffect(page, retryKey) {
         works = emptyList()
         error = null
         val url = when (page) {
@@ -281,12 +282,9 @@ fun SamlibScreen(
                         ) {
                             Text("${s.errorTitle}: $error")
                             Spacer(Modifier.height(12.dp))
-                            Button(onClick = {
-                                // перезапуск ефекту через той самий екран
-                                val cur = stack
-                                stack = cur.dropLast(1)
-                                stack = cur
-                            }) { Text(s.retry) }
+                            Button(onClick = { retryKey++ }) {
+                                Text(s.retry)
+                            }
                         }
                     } else if (works.isEmpty()) {
                         Text(
@@ -457,6 +455,9 @@ private fun SamlibWebView(url: String) {
     val context = LocalContext.current
     AndroidView(
         modifier = Modifier.fillMaxSize(),
+        update = { view ->
+            if (view.url != url) view.loadUrl(url)
+        },
         factory = { ctx ->
             WebView(ctx).apply {
                 settings.javaScriptEnabled = true
@@ -481,9 +482,8 @@ private fun SamlibWebView(url: String) {
                             "body{font-size:19px!important;" +
                             "line-height:1.45!important;margin:8px!important;" +
                             "word-wrap:break-word!important}" +
-                            "*{max-width:100%!important;box-sizing:border-box;" +
-                            "white-space:normal!important}" +
-                            "table{width:100%!important;table-layout:fixed!important}" +
+                            "*{max-width:100%!important;box-sizing:border-box}" +
+                            "table{width:auto!important;max-width:100%!important}" +
                             "td,th{word-wrap:break-word!important}" +
                             "img{height:auto!important}" +
                             "input,select{font-size:19px!important}';" +
