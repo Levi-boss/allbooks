@@ -333,39 +333,8 @@ fun SamlibScreen(
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    selected = null
-                    downloading = true
-                    scope.launch {
-                        try {
-                            val file = withContext(Dispatchers.IO) {
-                                Samlib.downloadWork(context, settings, w)
-                            }
-                            onRead(
-                                ReaderBook(
-                                    displayName = w.title,
-                                    fileName = file.name,
-                                    file = file,
-                                    size = file.length()
-                                )
-                            )
-                        } catch (e: Exception) {
-                            Toast.makeText(
-                                context,
-                                "${s.errorTitle}: ${e.message}",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        } finally {
-                            downloading = false
-                        }
-                    }
-                }) { Text(s.read) }
-            },
-            dismissButton = {
-                Column {
+                    Spacer(Modifier.height(8.dp))
+
                     if (w.authorUrl.isNotBlank() && page !is SamlibPage.Author) {
                         TextButton(onClick = {
                             selected = null
@@ -397,7 +366,36 @@ fun SamlibScreen(
                         push(SamlibPage.Web(comment, s.samlibComments))
                     }) { Text(s.samlibComments) }
                 }
-            }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    selected = null
+                    downloading = true
+                    scope.launch {
+                        try {
+                            val file = withContext(Dispatchers.IO) {
+                                Samlib.downloadWork(context, settings, w)
+                            }
+                            onRead(
+                                ReaderBook(
+                                    displayName = w.title,
+                                    fileName = file.name,
+                                    file = file,
+                                    size = file.length()
+                                )
+                            )
+                        } catch (e: Exception) {
+                            Toast.makeText(
+                                context,
+                                "${s.errorTitle}: ${e.message}",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        } finally {
+                            downloading = false
+                        }
+                    }
+                }) { Text(s.read) }
+            },
         )
     }
 }
