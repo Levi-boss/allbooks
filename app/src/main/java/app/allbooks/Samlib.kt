@@ -361,11 +361,19 @@ object Samlib {
             )
         }.toList()
 
+    /**
+     * Твори автора зі звичайної сторінки автора (парсинг <DL>).
+     * cgi-bin/areader не використовуємо: /cgi-bin заборонений
+     * у robots.txt SamLib.
+     */
     fun fetchAuthorWorks(settings: NetSettings, authorUrl: String):
         List<SamlibWork> {
-        val url = "$BASE/cgi-bin/areader?q=razdel&order=date&object=" +
-            authorPath(authorUrl)
-        return parseRazdel(fetchHtml(settings, url))
+        val html = fetchHtml(settings, authorUrl)
+        return parseDlWorks(
+            html, authorUrl,
+            fallbackAuthor = parseAuthorName(html),
+            fallbackAuthorUrl = authorUrl
+        )
     }
 
     /** Файл твору в кеші застосунку: стабільне ім'я за URL. */
@@ -388,18 +396,9 @@ object Samlib {
         work: SamlibWork
     ): File {
         val file = workFile(context, work)
-        val objectPath = work.workUrl.removePrefix("$BASE/")
-            .removeSuffix(".shtml")
-        // areader дає той самий текст без обгортки сторінки; якщо він
-        // недоступний — звичайна сторінка між Section Begins/Ends
-        val text = try {
-            val raw = fetchHtml(
-                settings, "$BASE/cgi-bin/areader?q=book&object=$objectPath"
-            )
-            parseWorkText(raw, work.title, work.author)
-        } catch (e: Exception) {
-            null
-        } ?: parseWorkText(
+        // Звичайна сторінка твору, текст між Section Begins/Ends;
+        // cgi-bin/areader не використовуємо (robots.txt)
+        val text = parseWorkText(
             fetchHtml(settings, work.workUrl), work.title, work.author
         ) ?: throw java.io.IOException("no text section")
         file.writeText(text, Charsets.UTF_8)
