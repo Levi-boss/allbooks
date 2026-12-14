@@ -49,7 +49,11 @@ object Samlib {
     private const val MAX_PAGE_BYTES = 8 * 1024 * 1024
 
     /** Завантажує сторінку SamLib наявним клієнтом (проксі/DoH без змін). */
-    fun fetchHtml(settings: NetSettings, url: String): String {
+    fun fetchHtml(
+        settings: NetSettings,
+        url: String,
+        charset: Charset = CP1251
+    ): String {
         require(isSamlibUrl(url)) { "not samlib: $url" }
         val req = Request.Builder()
             .url(url)
@@ -72,7 +76,7 @@ object Samlib {
                 throw java.io.IOException("page too large")
             }
             AppLog.d("GET $url -> ${resp.code}")
-            return String(bytes, CP1251)
+            return String(bytes, charset)
         }
     }
 
@@ -179,6 +183,95 @@ object Samlib {
                 authorUrl = abs(
                     m.groupValues[4].substringBeforeLast('/') + "/", baseUrl
                 ),
+                info = info
+            )
+        }
+        return out
+    }
+
+
+    /**
+     * URL пошуку SamLib: cgi-bin/seek, як у SITracker — самого
+     * FIND замало, потрібні PLACE=index&JANR=0&TYPE=0&PAGE=1
+     * (перевірено живим запитом 14.12.2026: без них «не найдена
+     * информация» навіть для відомого автора). Запит — у KOI8-R:
+     * саме в ній живе cgi-bin/seek, windows-1251 дає 0 результатів
+     * (перевірено живим запитом 14.12.2026, «Панкеева» → 28 творів
+     * у KOI8-R і жодного у windows-1251). Відповідь теж KOI8-R,
+     * на відміну від статичних сторінок у windows-1251.
+     */
+    fun searchUrl(query: String): String =
+        "$BASE/cgi-bin/seek?DIR=&FIND=" +
+            java.net.URLEncoder.encode(query.trim(), "KOI8-R") +
+            "&PLACE=index&JANR=0&TYPE=0&PAGE=1"
+
+    /** Пошук одним викликом: запит і відповідь — KOI8-R (див. вище). */
+    fun fetchSearchResults(
+        settings: NetSettings,
+        query: String
+    ): List<SamlibWork> {
+        val url = searchUrl(query)
+        val html = fetchHtml(settings, url, Charset.forName("KOI8-R"))
+        return parseSearchResults(html, url)
+    }
+
+    /**
+     * Результати пошуку: спершу звичайні блоки <DL> (як жанри),
+     * якщо їх нема — загальний скан посилань на твори
+     * /<літера>/<автор>/<твір>.shtml з автором перед твором.
+     */
+    fun parseSearchResults(html: String, baseUrl: String): List<SamlibWork> {
+        val dl = parseDlWorks(html, baseUrl)
+        if (dl.isNotEmpty()) return dl
+        val out = mutableListOf<SamlibWork>()
+        val seen = mutableSetOf<String>()
+        val workRe = Regex(
+            """(?is)<a\s+href="?(/[a-zа-яё]/[a-z0-9_\-]+/[a-z0-9_\-]+\.shtml)"?[^>]*>(.*?)</a>"""
+        )
+        val authorRe = Regex(
+            """(?is)<a\s+href="?(/[a-zа-яё]/[a-z0-9_\-]+)/?"?[^>]*>(.*?)</a>"""
+        )
+        var lastAuthor = ""
+        var lastAuthorUrl = ""
+        var pos = 0
+        while (pos < html.length) {
+            val w = workRe.find(html, pos) ?: break
+            val a = authorRe.find(html, pos)
+            if (a != null && a.range.first < w.range.first) {
+                lastAuthor = clean(a.groupValues[2])
+                lastAuthorUrl = abs(a.groupValues[1] + "/", baseUrl)
+                pos = a.range.last + 1
+                continue
+            }
+            val workUrl = abs(w.groupValues[1], baseUrl)
+            pos = w.range.last + 1
+            if (workUrl.contains("/about.shtml") ||
+                workUrl.contains("index") || !seen.add(workUrl)
+            ) continue
+            val authorUrl = abs(
+                w.groupValues[1].substringBeforeLast('/') + "/", baseUrl
+            )
+            val tail = html.substring(
+                w.range.last + 1,
+                minOf(html.length, w.range.last + 401)
+            )
+            // Рядок результату: «• 134k», далі курсивом форма/жанр
+            val tailText = clean(tail)
+            val size = Regex("""•\s*(\d+k)""").find(tailText)
+                ?.groupValues?.get(1)
+            val genre = Regex("""Жанр:\s*([^\[•]+)""").find(tailText)
+                ?.groupValues?.get(1)?.trim()
+            val info = listOfNotNull(size, genre)
+                .filter { it.isNotBlank() }.joinToString(" · ")
+                .ifBlank {
+                    Regex("""(?is)<small>(.*?)</small>""").find(tail)
+                        ?.let { clean(it.groupValues[1]) } ?: ""
+                }
+            out += SamlibWork(
+                title = clean(w.groupValues[2]).trim('"'),
+                author = if (authorUrl == lastAuthorUrl) lastAuthor else "",
+                workUrl = workUrl,
+                authorUrl = authorUrl,
                 info = info
             )
         }

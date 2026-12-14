@@ -156,4 +156,43 @@ class SamlibTest {
         assertTrue(!Samlib.isSamlibUrl("https://evil.example/samlib.ru/"))
         assertTrue(!Samlib.isSamlibUrl("javascript:alert(1)"))
     }
+
+    @Test
+    fun searchResultsDlAndGeneric() {
+        val dl = """
+            <DL><DT><li><a href=/p/pankeewa_o_p/>Панкеева Оксана</a>.
+            <a href=/p/pankeewa_o_p/kniga.shtml><b>Книга</b></a>
+            <small>Фантастика, 100k</small><DD>Аннотация</DL>
+        """.trimIndent()
+        val fromDl = Samlib.parseSearchResults(dl, Samlib.SEARCH_URL)
+        assertEquals(1, fromDl.size)
+        assertEquals("Книга", fromDl[0].title)
+        assertEquals("Панкеева Оксана", fromDl[0].author)
+
+        val generic = """
+            <tr><td>8</td><td><a href=/p/pankeewa_o_p/>Панкеева Оксана</a>,
+            <a href=/p/pankeewa_o_p/xun12zip.shtml>Часть 1</a> • 805k
+            <br><i>"Форма: Роман" Жанр: Фэнтези [Совпадений: 1]</i></td></tr>
+        """.trimIndent()
+        val fromGeneric = Samlib.parseSearchResults(generic, Samlib.SEARCH_URL)
+        assertEquals(1, fromGeneric.size)
+        assertEquals("Часть 1", fromGeneric[0].title)
+        assertEquals("Панкеева Оксана", fromGeneric[0].author)
+        assertEquals(
+            "https://samlib.ru/p/pankeewa_o_p/",
+            fromGeneric[0].authorUrl
+        )
+        assertEquals("805k · Фэнтези", fromGeneric[0].info)
+    }
+
+    @Test
+    fun searchUrlIsKoi8rWithFullParams() {
+        // «Панкеева» у KOI8-R; самого FIND замало — потрібні всі параметри
+        assertEquals(
+            "https://samlib.ru/cgi-bin/seek?DIR=" +
+                "&FIND=%F0%C1%CE%CB%C5%C5%D7%C1" +
+                "&PLACE=index&JANR=0&TYPE=0&PAGE=1",
+            Samlib.searchUrl("Панкеева")
+        )
+    }
 }

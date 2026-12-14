@@ -9,11 +9,13 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -21,6 +23,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -50,6 +53,7 @@ private sealed interface SamlibPage {
         SamlibPage
     data class Author(val url: String, val name: String) : SamlibPage
     data class Web(val url: String, val title: String) : SamlibPage
+    data object Search : SamlibPage
 }
 
 /**
@@ -181,6 +185,7 @@ fun SamlibScreen(
         is SamlibPage.Works -> page.title
         is SamlibPage.Author -> page.name.ifBlank { s.samlibTitle }
         is SamlibPage.Web -> page.title
+        is SamlibPage.Search -> s.search
     }
 
     Scaffold(
@@ -240,7 +245,7 @@ fun SamlibScreen(
                         push(SamlibPage.Works(s.samlibTop, Samlib.TOP_URL, true))
                     } }
                     item { SectionRow(s.search) {
-                        push(SamlibPage.Web(Samlib.SEARCH_URL, s.search))
+                        push(SamlibPage.Search)
                     } }
                     item { SectionRow(s.samlibSite) {
                         push(SamlibPage.Web(Samlib.BASE + "/", s.samlibSite))
@@ -260,6 +265,12 @@ fun SamlibScreen(
                     }
                 }
                 is SamlibPage.Web -> SamlibWebView(page.url)
+                is SamlibPage.Search -> SamlibSearch(
+                    s = s,
+                    settings = settings,
+                    authors = authors,
+                    onSelect = { selected = it }
+                )
                 else -> {
                     if (loading) {
                         CircularProgressIndicator(Modifier.align(Alignment.Center))
@@ -503,4 +514,88 @@ private fun SamlibWebView(url: String) {
             }
         }
     )
+}
+
+/**
+ * Нативний пошук SamLib замість WebView: велике поле і список
+ * результатів у стилі решти екрана. Запит іде у форму cgi-bin/seek
+ * (поле FIND, KOI8-R), результати парсяться в SamlibWork.
+ */
+@Composable
+private fun SamlibSearch(
+    s: AppStrings,
+    settings: NetSettings,
+    authors: List<SamlibAuthor>,
+    onSelect: (SamlibWork) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<SamlibWork>?>(null) }
+    var searching by remember { mutableStateOf(false) }
+    var searchError by remember { mutableStateOf<String?>(null) }
+
+    fun runSearch() {
+        val q = query.trim()
+        if (q.isEmpty() || searching) return
+        searching = true
+        searchError = null
+        scope.launch {
+            try {
+                results = withContext(Dispatchers.IO) {
+                    Samlib.fetchSearchResults(settings, q)
+                }
+            } catch (e: Exception) {
+                searchError = e.message ?: "error"
+                results = null
+            } finally {
+                searching = false
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                label = { Text(s.search) },
+                singleLine = true,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(8.dp))
+            Button(
+                onClick = { runSearch() },
+                enabled = !searching && query.isNotBlank()
+            ) { Text(if (searching) "…" else s.search) }
+        }
+        when {
+            searching -> Box(Modifier.fillMaxSize()) {
+                CircularProgressIndicator(Modifier.align(Alignment.Center))
+            }
+            searchError != null -> Column(
+                Modifier.fillMaxWidth().padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text("${s.errorTitle}: $searchError")
+                Spacer(Modifier.height(12.dp))
+                Button(onClick = { runSearch() }) { Text(s.retry) }
+            }
+            results != null && results!!.isEmpty() -> Text(
+                s.noSearchResults,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+            results != null -> LazyColumn(Modifier.fillMaxSize()) {
+                items(results!!) { w ->
+                    val isFresh = authors.any { w.workUrl in it.fresh }
+                    WorkRow(
+                        if (isFresh) w.copy(title = "● " + w.title) else w
+                    ) { onSelect(w) }
+                    HorizontalDivider()
+                }
+            }
+        }
+    }
 }
